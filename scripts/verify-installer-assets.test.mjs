@@ -167,10 +167,14 @@ test("NSIS installer hooks define safe pre-install/pre-uninstall close and post-
 test("tauri.conf.json defines complete Tauri v2 Windows installer metadata and preserves security invariants", () => {
   const confPath = path.join(tauriDir, "tauri.conf.json");
   const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+  const rootPkg = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")
+  );
 
   // Core identity & CSP preserved
   assert.equal(conf.productName, "Bezell");
-  assert.equal(conf.version, "1.0.0");
+  assert.match(conf.version, /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/);
+  assert.equal(conf.version, rootPkg.version);
   assert.equal(conf.identifier, "dev.bezell.desktop");
   assert.equal(
     conf.app?.security?.csp,

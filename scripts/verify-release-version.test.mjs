@@ -229,14 +229,18 @@ version = "1.0.0"
 });
 
 test("CLI exits 0 for matching repo tag and non-zero for mismatch, invalid tag, or missing arg", () => {
-  const okRun = spawnSync(process.execPath, [cliPath, "v1.0.0"], {
+  const repoVersion = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "package.json"), "utf8")
+  ).version;
+  const okRun = spawnSync(process.execPath, [cliPath, `v${repoVersion}`], {
     cwd: repoRoot,
     encoding: "utf8",
   });
   assert.equal(okRun.status, 0, okRun.stderr);
-  assert.match(okRun.stdout, /1\.0\.0/);
+  assert.ok(okRun.stdout.includes(repoVersion));
 
-  const mismatchRun = spawnSync(process.execPath, [cliPath, "v9.9.9"], {
+  const mismatchTag = repoVersion === "9.9.9" ? "v9.9.8" : "v9.9.9";
+  const mismatchRun = spawnSync(process.execPath, [cliPath, mismatchTag], {
     cwd: repoRoot,
     encoding: "utf8",
   });
