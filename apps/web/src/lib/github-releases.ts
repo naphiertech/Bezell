@@ -232,21 +232,29 @@ export async function fetchPublishedGitHubReleases({
   repo = DEFAULT_GITHUB_REPO,
   repoUrl = DEFAULT_GITHUB_REPO_URL,
   revalidateSeconds = 300,
+  token = process.env.GITHUB_ISSUES_TOKEN ?? process.env.GITHUB_TOKEN,
 }: {
   owner?: string;
   repo?: string;
   repoUrl?: string;
   revalidateSeconds?: number;
+  token?: string;
 } = {}): Promise<LiveGitHubRelease[]> {
   try {
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "Bezell-Web/1.0",
+      "X-GitHub-Api-Version": "2022-11-28",
+    };
+    const trimmedToken = token?.trim();
+    if (trimmedToken) {
+      headers.Authorization = `Bearer ${trimmedToken}`;
+    }
+
     const res = await fetch(
       `https://api.github.com/repos/${owner}/${repo}/releases?per_page=10`,
       {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": "Bezell-Web/1.0",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
+        headers,
         next: { revalidate: revalidateSeconds },
         signal: AbortSignal.timeout(5_000),
       } as RequestInit,

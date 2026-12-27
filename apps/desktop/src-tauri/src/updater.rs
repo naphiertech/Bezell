@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::lyrics::winhttp_get_https;
 
 pub const DEFAULT_RELEASES_URL: &str = "https://github.com/naphiertech/Bezell/releases";
+const RELEASE_CDN_HOST: &str = "github.com";
+const RELEASE_LATEST_MANIFEST_PATH: &str =
+    "/naphiertech/Bezell/releases/latest/download/latest.json";
 const RELEASES_API_HOST: &str = "api.github.com";
 const RELEASES_API_PATH: &str = "/repos/naphiertech/Bezell/releases/latest";
 
@@ -95,6 +98,60 @@ struct GitHubLatestRelease {
     body: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct UpdaterLatestManifest {
+    version: Option<String>,
+    notes: Option<String>,
+}
+
+pub fn parse_latest_manifest_response(current: &str, body: &str) -> UpdateCheckResult {
+    let current_clean = normalize_version_label(current);
+    let parsed: UpdaterLatestManifest = match serde_json::from_str(body) {
+        Ok(val) => val,
+        Err(_) => {
+            return UpdateCheckResult::error(
+                current_clean,
+                "Unable to read signed update manifest.",
+            );
+        }
+    };
+
+    let Some(version_raw) = parsed.version.filter(|v| !v.trim().is_empty()) else {
+        return UpdateCheckResult::error(
+            current_clean,
+            "Update manifest did not include a version tag.",
+        );
+    };
+
+    let latest_clean = normalize_version_label(&version_raw);
+    let notes = summarize_release_notes(parsed.notes.as_deref());
+    let release_url = format!("{DEFAULT_RELEASES_URL}/tag/v{latest_clean}");
+
+    match is_newer_version(&current_clean, &latest_clean) {
+        Some(true) => UpdateCheckResult {
+            status: "update-available".into(),
+            current_version: current_clean,
+            latest_version: Some(latest_clean),
+            release_url: Some(release_url),
+            release_notes: notes,
+            error: None,
+        },
+        Some(false) => UpdateCheckResult {
+            status: "up-to-date".into(),
+            current_version: current_clean,
+            latest_version: Some(latest_clean),
+            release_url: Some(release_url),
+            release_notes: notes,
+            error: None,
+        },
+        None => UpdateCheckResult {
+            latest_version: Some(latest_clean),
+            release_url: Some(DEFAULT_RELEASES_URL.into()),
+            ..UpdateCheckResult::error(current_clean, "Received an unrecognized version tag.")
+        },
+    }
+}
+
 pub fn parse_github_release_response(current: &str, body: &str) -> UpdateCheckResult {
     let current_clean = normalize_version_label(current);
     let parsed: GitHubLatestRelease = match serde_json::from_str(body) {
@@ -146,10 +203,23 @@ pub fn parse_github_release_response(current: &str, body: &str) -> UpdateCheckRe
     }
 }
 
-/// Strictly on-demand update check triggered only when the user clicks
-/// "Check for Updates". Zero automatic background network polling.
+/// Checks for a newer Bezell release using the rate-limit-free GitHub Releases
+/// CDN (`latest.json`) first, falling back to the GitHub Releases REST API only
+/// if the manifest is unavailable.
 pub fn check_for_updates_blocking(current: &str) -> UpdateCheckResult {
     let current_clean = normalize_version_label(current);
+
+    if let Some((status, body)) =
+        winhttp_get_https(RELEASE_CDN_HOST, RELEASE_LATEST_MANIFEST_PATH)
+    {
+        if (200..300).contains(&status) {
+            let parsed = parse_latest_manifest_response(&current_clean, &body);
+            if parsed.status != "error" {
+                return parsed;
+            }
+        }
+    }
+
     let Some((status, body)) = winhttp_get_https(RELEASES_API_HOST, RELEASES_API_PATH) else {
         return UpdateCheckResult::error(
             current_clean,
@@ -165,6 +235,12 @@ pub fn check_for_updates_blocking(current: &str) -> UpdateCheckResult {
             release_notes: None,
             error: None,
         };
+    }
+    if status == 403 {
+        return UpdateCheckResult::error(
+            current_clean,
+            "GitHub API rate limit reached on this network — try again shortly or open Releases manually.",
+        );
     }
     if !(200..300).contains(&status) {
         return UpdateCheckResult::error(
@@ -299,6 +375,35 @@ mod tests {
         let notes = res_long.release_notes.expect("truncated notes present");
         assert!(notes.ends_with('…'));
         assert!(notes.chars().count() <= 241);
+    }
+
+    #[test]
+    fn parses_rate_limit_free_latest_manifest_payload() {
+        let newer = r#"{
+            "version": "v1.0.2",
+            "notes": "Bezell v1.0.2 for Windows\n- Rate-limit-free updater",
+            "pub_date": "2026-12-27T01:30:00Z"
+        }"#;
+        let res = parse_latest_manifest_response("1.0.1", newer);
+        assert_eq!(res.status, "update-available");
+        assert_eq!(res.latest_version.as_deref(), Some("1.0.2"));
+        assert_eq!(
+            res.release_url.as_deref(),
+            Some("https://github.com/naphiertech/Bezell/releases/tag/v1.0.2")
+        );
+        assert_eq!(
+            res.release_notes.as_deref(),
+            Some("Bezell v1.0.2 for Windows\n- Rate-limit-free updater")
+        );
+
+        let same = parse_latest_manifest_response("1.0.2", newer);
+        assert_eq!(same.status, "up-to-date");
+
+        let bad = parse_latest_manifest_response("1.0.1", r#"{"version":"nightly"}"#);
+        assert_eq!(bad.status, "error");
+
+        let malformed = parse_latest_manifest_response("1.0.1", "{oops");
+        assert_eq!(malformed.status, "error");
     }
 
     #[test]
