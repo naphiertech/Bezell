@@ -47,9 +47,9 @@ use crate::files_shelf::{
 use crate::live_huds::LiveHudTracker;
 use crate::lyrics::{fetch_lyrics_for_track, make_track_key, LyricsCache};
 use crate::models::{
-    AudioState, AutoHideMode, AutoHideState, ClipboardItem, ClipboardListResponse,
-    CodingAgentsState, HotkeyStatus, InboxNotification, LiveHudEvent, MediaState, MonitorInfo,
-    BezellSettings, NoteItem, NoteUpsert, PinnedFile, PreviewRequest, PrivacyDotsState,
+    AudioState, AutoHideMode, AutoHideState, BezellSettings, ClipboardItem, ClipboardListResponse,
+    CodingAgentsState, CursorProximityMode, HotkeyStatus, InboxNotification, LiveHudEvent,
+    MediaState, MonitorInfo, NoteItem, NoteUpsert, PinnedFile, PreviewRequest, PrivacyDotsState,
     QuickControlsState, SystemVitalsState, VolumeHudEvent, WeatherCityResult, WeatherState,
 };
 use crate::storage::{default_data_dir, now_millis, LocalStore};
@@ -92,6 +92,7 @@ pub struct TrayMenuHandles {
     pub edge_bottom: CheckMenuItem<tauri::Wry>,
     pub edge_left: CheckMenuItem<tauri::Wry>,
     pub edge_right: CheckMenuItem<tauri::Wry>,
+    pub check_updates: MenuItem<tauri::Wry>,
 }
 
 pub struct AppState {
@@ -105,6 +106,7 @@ pub struct AppState {
     pub hide_mode: AtomicU8,
     pub edge_revealed: AtomicBool,
     pub event_peek_active: AtomicBool,
+    pub shape_drag_active: AtomicBool,
     pub os_file_drag_over: AtomicBool,
     pub native_drag_out_active: AtomicBool,
     pub lyrics_cache: Arc<LyricsCache>,
@@ -120,6 +122,7 @@ pub struct AppState {
     pub vitals_polling: AtomicBool,
     pub hotkey_manager: RwLock<Option<Arc<hotkey::HotkeyManager>>>,
     pub tray_handles: RwLock<Option<TrayMenuHandles>>,
+    pub latest_update_result: RwLock<Option<updater::UpdateCheckResult>>,
 }
 
 impl AppState {
@@ -166,6 +169,16 @@ impl AppState {
         let _ = h.edge_bottom.set_checked(s.edge == "bottom");
         let _ = h.edge_left.set_checked(s.edge == "left");
         let _ = h.edge_right.set_checked(s.edge == "right");
+        let update_label = self
+            .latest_update_result
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
+            .filter(|res| res.status == "update-available")
+            .and_then(|res| res.latest_version)
+            .map(|ver| format!("Update Available (v{ver})..."))
+            .unwrap_or_else(|| "Check for Updates...".to_string());
+        let _ = h.check_updates.set_text(&update_label);
     }
 }
 
@@ -252,16 +265,32 @@ fn get_app_version() -> String {
 }
 
 #[tauri::command]
-async fn check_for_updates() -> updater::UpdateCheckResult {
+fn get_cached_update_result(state: State<'_, AppState>) -> Option<updater::UpdateCheckResult> {
+    state
+        .latest_update_result
+        .read()
+        .ok()
+        .and_then(|g| g.clone())
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> updater::UpdateCheckResult {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    tokio::task::spawn_blocking(move || updater::check_for_updates_blocking(&current))
+    let res = tokio::task::spawn_blocking(move || updater::check_for_updates_blocking(&current))
         .await
         .unwrap_or_else(|_| {
             updater::UpdateCheckResult::error(
                 env!("CARGO_PKG_VERSION"),
                 "Update check task interrupted.",
             )
-        })
+        });
+    let state = app.state::<AppState>();
+    if let Ok(mut guard) = state.latest_update_result.write() {
+        *guard = Some(res.clone());
+    }
+    state.sync_tray_menu();
+    let _ = app.emit("bezell:update-result", &res);
+    res
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -399,6 +428,11 @@ fn set_event_peek_active(state: State<'_, AppState>, active: bool) {
     state.event_peek_active.store(active, Ordering::Relaxed);
 }
 
+#[tauri::command]
+fn set_shape_drag_active(state: State<'_, AppState>, active: bool) {
+    state.shape_drag_active.store(active, Ordering::Relaxed);
+}
+
 async fn open_settings_window_at_section(
     app: AppHandle,
     section: Option<&str>,
@@ -428,8 +462,8 @@ async fn open_settings_window_at_section(
 }
 
 #[tauri::command]
-async fn open_settings_window(app: AppHandle) -> AppResult<()> {
-    open_settings_window_at_section(app, None).await
+async fn open_settings_window(app: AppHandle, section: Option<String>) -> AppResult<()> {
+    open_settings_window_at_section(app, section.as_deref()).await
 }
 
 #[tauri::command]
@@ -1693,6 +1727,7 @@ fn spawn_background_services(app: AppHandle) {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
             let mut last_ignore: Option<bool> = None;
+            let mut last_proximity = CursorProximityMode::None;
             let mut edge_dwell_start: Option<Instant> = None;
             let mut edge_leave_start: Option<Instant> = None;
             let mut drag_wake_tracker = window_mgr::DragWakeTracker::default();
@@ -1727,7 +1762,14 @@ fn spawn_background_services(app: AppHandle) {
                 let is_event_peeking = state.event_peek_active.load(Ordering::Relaxed);
                 let is_native_drag_out = state.native_drag_out_active.load(Ordering::Relaxed);
                 let left_down = window_mgr::is_left_mouse_button_down();
+                let mut is_shape_dragging = state.shape_drag_active.load(Ordering::Relaxed);
                 let mut is_os_drag_over = state.os_file_drag_over.load(Ordering::Relaxed);
+
+                // Safety reset if pointerup fired outside WebView2 focus
+                if is_shape_dragging && !left_down {
+                    is_shape_dragging = false;
+                    state.shape_drag_active.store(false, Ordering::Relaxed);
+                }
 
                 // Safety reset if Windows skipped a DragLeave after mouse release
                 if is_os_drag_over && !left_down {
@@ -1764,7 +1806,7 @@ fn spawn_background_services(app: AppHandle) {
                     left_down,
                     in_edge_band,
                     in_wake_zone,
-                    !is_fullscreen && !is_native_drag_out,
+                    !is_fullscreen && !is_native_drag_out && !is_shape_dragging,
                 );
 
                 let was_revealed = state.edge_revealed.load(Ordering::Relaxed);
@@ -1776,7 +1818,29 @@ fn spawn_background_services(app: AppHandle) {
                 );
                 let inside_pill = cursor.0 >= l && cursor.0 <= r && cursor.1 >= t && cursor.1 <= b;
 
-                let should_ignore = if is_os_drag_over || drag_wake {
+                let next_proximity = if settings.motion.cursor_proximity_bump {
+                    window_mgr::compute_cursor_proximity(window_mgr::ProximityCheckInput {
+                        cursor,
+                        monitor: mon,
+                        edge: &settings.edge,
+                        pill_rect: (l, t, r, b),
+                        is_auto_hidden,
+                        is_fullscreen,
+                        hover_to_reveal: settings.hover_to_reveal,
+                        is_expanded: bounds.expanded,
+                        is_revealed: was_revealed,
+                        is_event_peeking,
+                        is_shape_dragging,
+                    })
+                } else {
+                    CursorProximityMode::None
+                };
+                if next_proximity != last_proximity {
+                    last_proximity = next_proximity;
+                    let _ = app_clone.emit("bezell:cursor-proximity", next_proximity);
+                }
+
+                let should_ignore = if is_shape_dragging || is_os_drag_over || drag_wake {
                     edge_dwell_start = None;
                     edge_leave_start = None;
                     false
@@ -1800,7 +1864,7 @@ fn spawn_background_services(app: AppHandle) {
                     {
                         edge_leave_start = None;
                         let started = edge_dwell_start.get_or_insert_with(Instant::now);
-                        if started.elapsed() >= Duration::from_millis(180) {
+                        if started.elapsed() >= Duration::from_millis(140) {
                             state.edge_revealed.store(true, Ordering::Relaxed);
                             let _ = app_clone.emit("bezell:edge-revealed", true);
                             false
@@ -2273,6 +2337,71 @@ fn spawn_background_services(app: AppHandle) {
             }
         });
     }
+
+    // 5. Optional lightweight update check (15s after launch, then once every 24h).
+    // Respects `auto_check_updates` toggle; notifies at most once per version tag.
+    {
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            let mut ticker = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+            loop {
+                ticker.tick().await;
+                let state = app_clone.state::<AppState>();
+                let settings = state.read_settings();
+                if !settings.auto_check_updates {
+                    continue;
+                }
+                let current = env!("CARGO_PKG_VERSION").to_string();
+                let Ok(res) =
+                    tokio::task::spawn_blocking(move || updater::check_for_updates_blocking(&current))
+                        .await
+                else {
+                    continue;
+                };
+                if res.status == "error" {
+                    continue;
+                }
+                if let Ok(mut guard) = state.latest_update_result.write() {
+                    *guard = Some(res.clone());
+                }
+                state.sync_tray_menu();
+                let _ = app_clone.emit("bezell:update-result", &res);
+
+                if res.status == "update-available" {
+                    if let Some(latest) = res.latest_version.clone() {
+                        let already_notified = settings
+                            .last_notified_update_version
+                            .as_deref()
+                            == Some(latest.as_str());
+                        if !already_notified {
+                            let mut next_settings = state.read_settings();
+                            next_settings.last_notified_update_version = Some(latest.clone());
+                            let _ = state.store.save_settings(&next_settings);
+                            if let Ok(mut guard) = state.settings.write() {
+                                *guard = next_settings.clone();
+                            }
+                            let _ = app_clone.emit("bezell:settings", &next_settings);
+
+                            if !notifications::is_focus_assist_quiet() {
+                                let banner = InboxNotification {
+                                    id: format!("update-available-{latest}"),
+                                    app_name: "Bezell".into(),
+                                    app_key: "bezell-update".into(),
+                                    title: format!("Bezell v{latest} available"),
+                                    body: "Click to view what's new and install in 1 click".into(),
+                                    timestamp: now_millis(),
+                                    read: true,
+                                    icon_data_url: None,
+                                };
+                                let _ = app_clone.emit("bezell:notification-banner", &banner);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2306,6 +2435,7 @@ pub fn run() {
         hide_mode: AtomicU8::new(AutoHideMode::Visible.as_u8()),
         edge_revealed: AtomicBool::new(false),
         event_peek_active: AtomicBool::new(false),
+        shape_drag_active: AtomicBool::new(false),
         os_file_drag_over: AtomicBool::new(false),
         native_drag_out_active: AtomicBool::new(false),
         lyrics_cache: Arc::new(LyricsCache::new()),
@@ -2321,6 +2451,7 @@ pub fn run() {
         vitals_polling: AtomicBool::new(false),
         hotkey_manager: RwLock::new(None),
         tray_handles: RwLock::new(None),
+        latest_update_result: RwLock::new(None),
     };
 
     let builder = tauri::Builder::default()
@@ -2516,6 +2647,7 @@ pub fn run() {
                     edge_bottom: edge_bottom.clone(),
                     edge_left: edge_left.clone(),
                     edge_right: edge_right.clone(),
+                    check_updates: update_item.clone(),
                 });
             }
 
@@ -2643,8 +2775,8 @@ pub fn run() {
                             "check-updates" => {
                                 let app_u = app.clone();
                                 tauri::async_runtime::spawn(async move {
-                                    let res = check_for_updates().await;
-                                    let (title, body) = match res.status.as_str() {
+                                    let res = check_for_updates(app_u.clone()).await;
+                                    let (title, body, app_key) = match res.status.as_str() {
                                         "update-available" => {
                                             let _ = open_settings_window_at_section(
                                                 app_u.clone(),
@@ -2657,23 +2789,26 @@ pub fn run() {
                                                     "Bezell v{} is ready — confirm install in Settings.",
                                                     res.latest_version.as_deref().unwrap_or("latest")
                                                 ),
+                                                "bezell-update".to_string(),
                                             )
                                         }
                                         "up-to-date" => (
                                             "Bezell is up to date".to_string(),
                                             format!("You are running v{}.", res.current_version),
+                                            "bezell".to_string(),
                                         ),
                                         _ => (
                                             "Update check unavailable".to_string(),
                                             res.error.unwrap_or_else(|| {
                                                 "Could not reach GitHub Releases.".into()
                                             }),
+                                            "bezell".to_string(),
                                         ),
                                     };
                                     let banner = InboxNotification {
                                         id: format!("update-check-{}", now_millis()),
                                         app_name: "Bezell".into(),
-                                        app_key: "bezell".into(),
+                                        app_key,
                                         title,
                                         body,
                                         timestamp: now_millis(),
@@ -2686,7 +2821,7 @@ pub fn run() {
                             "settings" => {
                                 let app_handle = app.clone();
                                 tauri::async_runtime::spawn(async move {
-                                    let _ = open_settings_window(app_handle).await;
+                                    let _ = open_settings_window(app_handle, None).await;
                                 });
                             }
                             "quit" => app.exit(0),
@@ -2723,12 +2858,14 @@ pub fn run() {
             reset_settings,
             get_hotkey_status,
             get_app_version,
+            get_cached_update_result,
             check_for_updates,
             install_update,
             list_monitors,
             set_island_bounds,
             set_context_menu_open,
             set_event_peek_active,
+            set_shape_drag_active,
             open_settings_window,
             get_preview_state,
             open_preview_window,

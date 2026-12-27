@@ -175,9 +175,17 @@ export function resolvePeekClickWidget(input: {
   eyedropperActive: boolean;
   liveHud: LiveHudEvent | null;
   mediaPeekActive: boolean;
+  focusTimerRunning?: boolean;
+  mediaIsPlaying?: boolean;
+  agentPromptActive?: boolean;
+  smartRoutingEnabled?: boolean;
   visibleWidgets: readonly WidgetId[];
   fallbackWidget: WidgetId;
 }): WidgetId {
+  if (input.smartRoutingEnabled === false) {
+    return input.fallbackWidget;
+  }
+
   let target: WidgetId | null = null;
 
   if (input.bannerActive) {
@@ -203,8 +211,12 @@ export function resolvePeekClickWidget(input: {
         target = null;
         break;
     }
-  } else if (input.mediaPeekActive) {
+  } else if (input.focusTimerRunning) {
+    target = "focus-timer";
+  } else if (input.mediaPeekActive || input.mediaIsPlaying) {
     target = "now-playing";
+  } else if (input.agentPromptActive) {
+    target = "coding-agents";
   }
 
   if (target !== null && input.visibleWidgets.includes(target)) {

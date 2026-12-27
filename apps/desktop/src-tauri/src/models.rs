@@ -128,6 +128,28 @@ impl Default for GlobalHotkeySettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MotionSettings {
+    pub bouncy_animations: bool,
+    pub fluid_scroll_transitions: bool,
+    pub cursor_proximity_bump: bool,
+    pub drag_to_morph_shape: bool,
+    pub smart_click_routing: bool,
+}
+
+impl Default for MotionSettings {
+    fn default() -> Self {
+        Self {
+            bouncy_animations: true,
+            fluid_scroll_transitions: true,
+            cursor_proximity_bump: true,
+            drag_to_morph_shape: true,
+            smart_click_routing: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HotkeyStatus {
@@ -180,6 +202,11 @@ pub struct BezellSettings {
     pub weather: WeatherSettings,
     pub idle_pill: IdlePillSettings,
     pub global_hotkey: GlobalHotkeySettings,
+    pub motion: MotionSettings,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default)]
+    pub last_notified_update_version: Option<String>,
     #[serde(default = "default_true")]
     pub has_completed_first_launch: bool,
 }
@@ -234,7 +261,7 @@ impl BezellSettings {
             for (k, v) in updates {
                 if matches!(
                     k.as_str(),
-                    "focus" | "liveHuds" | "weather" | "idlePill" | "globalHotkey"
+                    "focus" | "liveHuds" | "weather" | "idlePill" | "globalHotkey" | "motion"
                 ) {
                     if let (Some(fb), Some(fu)) = (
                         base.get_mut(k).and_then(|x| x.as_object_mut()),
@@ -294,7 +321,7 @@ impl Default for BezellSettings {
             hover_to_reveal: true,
             peek_on_events_while_hidden: true,
             auto_hide_delay_ms: 1400,
-            start_with_windows: false,
+            start_with_windows: true,
             show_privacy_dots: true,
             ignored_privacy_apps: Vec::new(),
             world_cities: vec![
@@ -325,6 +352,9 @@ impl Default for BezellSettings {
             weather: WeatherSettings::default(),
             idle_pill: IdlePillSettings::default(),
             global_hotkey: GlobalHotkeySettings::default(),
+            motion: MotionSettings::default(),
+            auto_check_updates: true,
+            last_notified_update_version: None,
             has_completed_first_launch: false,
         }
     }
@@ -708,6 +738,15 @@ impl AutoHideMode {
             _ => Self::Visible,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum CursorProximityMode {
+    #[default]
+    None,
+    EdgeHint,
+    NearPill,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

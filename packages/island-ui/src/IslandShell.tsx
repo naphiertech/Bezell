@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import {
   AlarmIcon as Alarm,
   BatteryChargeIcon as BatteryCharging,
@@ -23,9 +23,11 @@ import type {
   AutoHideState,
   ClipboardItem,
   CodingAgentsState,
+  CursorProximityMode,
   FocusTimerState,
   InboxNotification,
   IslandBackendAdapter,
+  IslandShape,
   LiveHudEvent,
   MediaState,
   BezellSettings,
@@ -52,14 +54,22 @@ import {
 import { formatDuration } from "./time";
 import {
   BANNER_PEEK_VARIANTS,
-  LIQUID_ISLAND_SPRING,
+  EXPANDED_SHELL_VARIANTS,
+  LIQUID_BOUNCE_SPRING,
+  LIQUID_CRISP_SPRING,
   LIQUID_PILL_SPRING,
   RAIL_CAPSULE_SPRING,
+  RAIL_ENTRANCE_VARIANTS,
   WIDGET_DIRECTIONAL_VARIANTS,
   computeWidgetSlideDirection,
   crispTransformTemplate,
+  selectIslandShellSpring,
   type WidgetSlideCustom,
 } from "./motion";
+import {
+  evaluateShapeDragFrame,
+  type ShapeDragEvaluation,
+} from "./drag-morph";
 import { islandAudio } from "./sound";
 import { AppIcon, MediaServiceLogo } from "./AppIcon";
 import { Tooltip } from "./Tooltip";
@@ -105,6 +115,7 @@ export interface IslandShellProps {
   onOpenSettings?: () => void;
   hideState?: AutoHideState;
   isHidden?: boolean;
+  cursorProximity?: CursorProximityMode;
   onEventPeekChange?: (peeking: boolean) => void;
   enableDemoAudio?: boolean;
   className?: string;
@@ -206,10 +217,16 @@ function NotchEar({
   side,
   color,
   edge,
+  progress,
+  immediate,
+  bouncy,
 }: {
   side: "start" | "end";
   color: string;
   edge: BezellSettings["edge"];
+  progress: number;
+  immediate: boolean;
+  bouncy: boolean;
 }) {
   const isHorizontal = edge === "top" || edge === "bottom";
   const flipX = side === "start";
@@ -219,23 +236,47 @@ function NotchEar({
     return null;
   }
 
+  const clamped = Math.max(0, Math.min(1, progress));
+
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
+    <motion.span
       aria-hidden="true"
+      initial={false}
+      animate={{
+        width: clamped * 16,
+        opacity: clamped,
+      }}
+      transition={
+        immediate
+          ? { duration: 0 }
+          : bouncy
+            ? LIQUID_BOUNCE_SPRING
+            : LIQUID_CRISP_SPRING
+      }
       style={{
         display: "block",
+        height: 16,
         flexShrink: 0,
-        transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`,
-        marginLeft: side === "end" ? -1 : 0,
-        marginRight: side === "start" ? -1 : 0,
+        overflow: "hidden",
+        marginLeft: side === "end" && clamped > 0.02 ? -1 : 0,
+        marginRight: side === "start" && clamped > 0.02 ? -1 : 0,
         pointerEvents: "none",
       }}
     >
-      <path d="M0 0 H16 C7.163 0 0 7.163 0 16 Z" fill={color} />
-    </svg>
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 16 16"
+        aria-hidden="true"
+        style={{
+          display: "block",
+          transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`,
+          pointerEvents: "none",
+        }}
+      >
+        <path d="M0 0 H16 C7.163 0 0 7.163 0 16 Z" fill={color} />
+      </svg>
+    </motion.span>
   );
 }
 
@@ -276,11 +317,13 @@ export function IslandShell({
   onOpenSettings,
   hideState = DEFAULT_HIDE_STATE,
   isHidden = false,
+  cursorProximity = "none",
   onEventPeekChange,
   enableDemoAudio = false,
   className = "",
 }: IslandShellProps) {
   const isDesktop = adapter.mode === "desktop";
+  const prefersReducedMotion = Boolean(useReducedMotion());
   const [settings, setSettings] = useState<BezellSettings>(DEFAULT_SETTINGS);
   const [media, setMedia] = useState<MediaState>(() =>
     isDesktop
@@ -406,6 +449,33 @@ export function IslandShell({
     count: 0,
   });
   const [modalPreview, setModalPreview] = useState<PreviewRequest | null>(null);
+  const [dragVisual, setDragVisual] = useState<{
+    engaged: boolean;
+    offsetX: number;
+    offsetY: number;
+    earProgress: number;
+    previewShape: IslandShape;
+    crossedThreshold: boolean;
+  } | null>(null);
+  const dragSessionRef = useRef<{
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    startTime: number;
+    engaged: boolean;
+    latest: ShapeDragEvaluation | null;
+  }>({
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    engaged: false,
+    latest: null,
+  });
+  const suppressNextClickRef = useRef(false);
+  const cleanupWindowDragRef = useRef<(() => void) | null>(null);
+  const prevExpandedRef = useRef(expanded);
+  const prevShapeRef = useRef<IslandShape>(settings.shape);
 
   const [focusTimer, setFocusTimer] = useState<FocusTimerState>({
     mode: "pomodoro",
@@ -832,6 +902,14 @@ export function IslandShell({
   });
   const lastWheelSwitchRef = useRef<number>(0);
 
+  const motionPrefs = settings.motion ?? DEFAULT_SETTINGS.motion;
+  const bouncyEnabled = motionPrefs.bouncyAnimations && !prefersReducedMotion;
+  const fluidScrollEnabled =
+    motionPrefs.fluidScrollTransitions && !prefersReducedMotion;
+  const activeBounceSpring = bouncyEnabled
+    ? LIQUID_BOUNCE_SPRING
+    : LIQUID_CRISP_SPRING;
+
   if (prevWidgetRef.current !== effectiveWidget) {
     if (pendingTransitionRef.current) {
       widgetTransitionRef.current = pendingTransitionRef.current;
@@ -846,7 +924,10 @@ export function IslandShell({
     }
     prevWidgetRef.current = effectiveWidget;
   }
-  const widgetTransition = widgetTransitionRef.current;
+  const widgetTransition: WidgetSlideCustom = {
+    ...widgetTransitionRef.current,
+    fluid: fluidScrollEnabled,
+  };
 
   const switchWidgetWithMotion = useCallback(
     (next: WidgetId, input: "pointer" | "keyboard", explicitDir?: -1 | 1) => {
@@ -1098,49 +1179,150 @@ export function IslandShell({
 
   useEffect(() => {
     return () => {
+      cleanupWindowDragRef.current?.();
+      cleanupWindowDragRef.current = null;
       adapter.setEventPeekActive?.(false).catch(() => {});
+      adapter.setShapeDragActive?.(false).catch(() => {});
     };
   }, [adapter]);
 
-  const handleWheelCycle = useCallback(
-    (e: React.WheelEvent) => {
-      if (!expanded || Math.abs(e.deltaY) < 18) return;
-      const now = performance.now();
-      if (now - lastWheelSwitchRef.current < 120) return;
-      lastWheelSwitchRef.current = now;
-      const idx = visibleWidgets.indexOf(effectiveWidget);
-      if (idx < 0) return;
-      const dir: -1 | 1 = e.deltaY > 0 ? 1 : -1;
-      const nextIdx =
-        dir === 1
-          ? (idx + 1) % visibleWidgets.length
-          : (idx - 1 + visibleWidgets.length) % visibleWidgets.length;
-      switchWidgetWithMotion(visibleWidgets[nextIdx]!, "pointer", dir);
+  const handleShapePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const dragAllowed =
+        settingsRef.current.motion?.dragToMorphShape ?? true;
+      if (
+        !dragAllowed ||
+        e.button !== 0 ||
+        dragSessionRef.current.pointerId !== null
+      ) {
+        return;
+      }
+
+      const pointerId = e.pointerId;
+      dragSessionRef.current = {
+        pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startTime: performance.now(),
+        engaged: false,
+        latest: null,
+      };
+      adapter.setShapeDragActive?.(true).catch(() => {});
+
+      const onWindowMove = (ev: PointerEvent) => {
+        const session = dragSessionRef.current;
+        if (session.pointerId !== ev.pointerId) return;
+
+        const curSettings = settingsRef.current;
+        const result = evaluateShapeDragFrame({
+          shape: curSettings.shape,
+          edge: curSettings.edge,
+          dx: ev.clientX - session.startX,
+          dy: ev.clientY - session.startY,
+          elapsedMs: performance.now() - session.startTime,
+          alreadyEngaged: session.engaged,
+        });
+
+        if (!result.engaged) return;
+
+        session.engaged = true;
+        session.latest = result;
+        setDragVisual({
+          engaged: true,
+          offsetX: result.offsetX,
+          offsetY: result.offsetY,
+          earProgress: result.earProgress,
+          previewShape: result.previewShape,
+          crossedThreshold: result.crossedThreshold,
+        });
+      };
+
+      const finishWindowDrag = (ev: PointerEvent, cancelled: boolean) => {
+        const session = dragSessionRef.current;
+        if (session.pointerId !== ev.pointerId) return;
+
+        const wasEngaged = session.engaged;
+        const latest = session.latest;
+
+        cleanupWindowDragRef.current?.();
+        cleanupWindowDragRef.current = null;
+
+        dragSessionRef.current = {
+          pointerId: null,
+          startX: 0,
+          startY: 0,
+          startTime: 0,
+          engaged: false,
+          latest: null,
+        };
+
+        adapter.setShapeDragActive?.(false).catch(() => {});
+        setDragVisual(null);
+
+        if (wasEngaged) {
+          suppressNextClickRef.current = true;
+          window.setTimeout(() => {
+            suppressNextClickRef.current = false;
+          }, 120);
+
+          const curShape = settingsRef.current.shape;
+          if (
+            !cancelled &&
+            latest?.shouldCommitOnRelease &&
+            latest.targetShapeOnRelease !== curShape
+          ) {
+            const nextShape = latest.targetShapeOnRelease;
+            setSettings((prev) => ({ ...prev, shape: nextShape }));
+            adapter.updateSettings({ shape: nextShape }).catch(() => {});
+          }
+        }
+      };
+
+      const onWindowUp = (ev: PointerEvent) => finishWindowDrag(ev, false);
+      const onWindowCancel = (ev: PointerEvent) => finishWindowDrag(ev, true);
+
+      window.addEventListener("pointermove", onWindowMove, { passive: true });
+      window.addEventListener("pointerup", onWindowUp);
+      window.addEventListener("pointercancel", onWindowCancel);
+
+      cleanupWindowDragRef.current = () => {
+        window.removeEventListener("pointermove", onWindowMove);
+        window.removeEventListener("pointerup", onWindowUp);
+        window.removeEventListener("pointercancel", onWindowCancel);
+      };
     },
-    [expanded, visibleWidgets, effectiveWidget, switchWidgetWithMotion]
+    [adapter]
   );
 
-  const handleDropFiles = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      setIsDragOver(false);
-      // On Tauri desktop, native `tauri://drag-drop` delivers real absolute OS paths
-      if (adapter.mode === "desktop") return;
-      const dropped = Array.from(e.dataTransfer.files);
-      if (dropped.length === 0) return;
-      const paths = dropped.map(
-        (f) => (f as File & { path?: string }).path || f.name
-      );
-      adapter.addPinnedFiles(paths).catch(() => {});
-      onActiveWidgetChange("files");
-      onExpandedChange(true);
-    },
-    [adapter, onActiveWidgetChange, onExpandedChange]
-  );
+  const effectiveShape: IslandShape = dragVisual?.engaged
+    ? dragVisual.previewShape
+    : settings.shape;
+
+  const isNearPillBump =
+    !expanded &&
+    !isHidden &&
+    motionPrefs.cursorProximityBump &&
+    cursorProximity === "near-pill" &&
+    !dragVisual?.engaged &&
+    !prefersReducedMotion;
+
+  const visualBounds = useMemo(() => {
+    if (!isNearPillBump) return targetBounds;
+    return {
+      width: Math.min(
+        MAX_CANVAS_PILL_WIDTH,
+        targetBounds.width + (effectiveShape === "notch" ? 10 : 8)
+      ),
+      height: Math.min(
+        MAX_CANVAS_PILL_HEIGHT,
+        targetBounds.height + (effectiveShape === "notch" ? 4 : 3)
+      ),
+    };
+  }, [isNearPillBump, targetBounds, effectiveShape]);
 
   const cornerRadii = useMemo(() => {
-    if (settings.shape === "floating") {
-      const r = expanded ? 28 : Math.round(targetBounds.height / 2);
+    if (effectiveShape === "floating") {
+      const r = expanded ? 28 : Math.round(visualBounds.height / 2);
       return {
         borderTopLeftRadius: r,
         borderTopRightRadius: r,
@@ -1179,7 +1361,90 @@ export function IslandShell({
       borderBottomRightRadius: r,
       borderBottomLeftRadius: r,
     };
-  }, [settings.shape, settings.edge, expanded, targetBounds.height]);
+  }, [effectiveShape, settings.edge, expanded, visualBounds.height]);
+
+  const handleWheelCycle = useCallback(
+    (e: React.WheelEvent) => {
+      if (!expanded || Math.abs(e.deltaY) < 18) return;
+
+      // Let inner scrollable lists (Inbox, Clipboard, Notes, Files, Mixer) scroll naturally first
+      let node = e.target as HTMLElement | null;
+      const stopAt = e.currentTarget as HTMLElement;
+      while (node && node !== stopAt) {
+        if (node.scrollHeight > node.clientHeight + 1) {
+          const style = window.getComputedStyle(node);
+          if (
+            style.overflowY === "auto" ||
+            style.overflowY === "scroll" ||
+            style.overflowY === "overlay"
+          ) {
+            const canScrollMore =
+              e.deltaY > 0
+                ? node.scrollTop + node.clientHeight < node.scrollHeight - 1
+                : node.scrollTop > 1;
+            if (canScrollMore) {
+              return;
+            }
+          }
+        }
+        node = node.parentElement;
+      }
+
+      const now = performance.now();
+      if (now - lastWheelSwitchRef.current < 150) return;
+      lastWheelSwitchRef.current = now;
+      const idx = visibleWidgets.indexOf(effectiveWidget);
+      if (idx < 0) return;
+      const dir: -1 | 1 = e.deltaY > 0 ? 1 : -1;
+      const nextIdx =
+        dir === 1
+          ? (idx + 1) % visibleWidgets.length
+          : (idx - 1 + visibleWidgets.length) % visibleWidgets.length;
+      switchWidgetWithMotion(visibleWidgets[nextIdx]!, "pointer", dir);
+    },
+    [expanded, visibleWidgets, effectiveWidget, switchWidgetWithMotion]
+  );
+
+  const openSmartBadgeWidget = useCallback(
+    (e: React.MouseEvent, target: WidgetId) => {
+      e.stopPropagation();
+      const routingEnabled =
+        settingsRef.current.motion?.smartClickRouting ?? true;
+      const nextWidget =
+        routingEnabled && visibleWidgets.includes(target)
+          ? target
+          : effectiveWidget;
+      if (nextWidget !== activeWidget) {
+        onActiveWidgetChange(nextWidget);
+      }
+      onExpandedChange(true);
+    },
+    [
+      visibleWidgets,
+      effectiveWidget,
+      activeWidget,
+      onActiveWidgetChange,
+      onExpandedChange,
+    ]
+  );
+
+  const handleDropFiles = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragOver(false);
+      // On Tauri desktop, native `tauri://drag-drop` delivers real absolute OS paths
+      if (adapter.mode === "desktop") return;
+      const dropped = Array.from(e.dataTransfer.files);
+      if (dropped.length === 0) return;
+      const paths = dropped.map(
+        (f) => (f as File & { path?: string }).path || f.name
+      );
+      adapter.addPinnedFiles(paths).catch(() => {});
+      onActiveWidgetChange("files");
+      onExpandedChange(true);
+    },
+    [adapter, onActiveWidgetChange, onExpandedChange]
+  );
 
   const openSettings = useCallback(() => {
     if (onOpenSettings) {
@@ -1408,14 +1673,70 @@ export function IslandShell({
     [adapter]
   );
 
-  const isNotch = settings.shape === "notch";
+  const wasExpanded = prevExpandedRef.current;
+  const shapeChanged = prevShapeRef.current !== settings.shape;
+  prevExpandedRef.current = expanded;
+  prevShapeRef.current = settings.shape;
+
+  const shellSpring = selectIslandShellSpring({
+    expanded,
+    wasExpanded,
+    shapeChanged,
+    hasLiveOverlay: Boolean(
+      banner || liveHud || welcomePeekMessage || effectiveDragOver
+    ),
+    proximityActive: isNearPillBump,
+    bouncy: bouncyEnabled,
+  });
+
+  const earProgress = dragVisual?.engaged
+    ? dragVisual.earProgress
+    : settings.shape === "notch"
+      ? 1
+      : 0;
+
+  const proximityLean =
+    isNearPillBump && effectiveShape === "floating"
+      ? settings.edge === "bottom"
+        ? { x: 0, y: -2.5 }
+        : settings.edge === "left"
+          ? { x: 2.5, y: 0 }
+          : settings.edge === "right"
+            ? { x: -2.5, y: 0 }
+            : { x: 0, y: 2.5 }
+      : { x: 0, y: 0 };
+
+  const wrapperOffsetX = (dragVisual?.engaged ? dragVisual.offsetX : 0) + proximityLean.x;
+  const wrapperOffsetY = (dragVisual?.engaged ? dragVisual.offsetY : 0) + proximityLean.y;
+  const thresholdScale =
+    dragVisual?.engaged && dragVisual.crossedThreshold && !prefersReducedMotion
+      ? 1.024
+      : 1;
+
   const notchAlign =
     settings.edge === "bottom" ? "items-end" : "items-start";
 
   return (
-    <div
+    <motion.div
       ref={shellRef}
       data-hidden={isHidden ? "true" : "false"}
+      data-dragging={dragVisual?.engaged ? "true" : "false"}
+      initial={false}
+      animate={{
+        x: wrapperOffsetX,
+        y: wrapperOffsetY,
+        scale: thresholdScale,
+      }}
+      transition={
+        dragVisual?.engaged
+          ? {
+              x: { duration: 0 },
+              y: { duration: 0 },
+              scale: activeBounceSpring,
+            }
+          : activeBounceSpring
+      }
+      transformTemplate={crispTransformTemplate}
       className={`ni-island-root relative flex max-w-full ${notchAlign} justify-center ${className}`}
       style={
         {
@@ -1423,6 +1744,13 @@ export function IslandShell({
           "--island-fg": settings.foregroundColor,
         } as React.CSSProperties
       }
+      onClickCapture={(e) => {
+        if (suppressNextClickRef.current) {
+          suppressNextClickRef.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOver(true);
@@ -1430,21 +1758,30 @@ export function IslandShell({
       onDragLeave={() => setIsDragOver(false)}
       onDrop={handleDropFiles}
     >
-      {isNotch && (
-        <NotchEar side="start" color={settings.backgroundColor} edge={settings.edge} />
-      )}
+      <NotchEar
+        side="start"
+        color={settings.backgroundColor}
+        edge={settings.edge}
+        progress={earProgress}
+        immediate={Boolean(dragVisual?.engaged)}
+        bouncy={bouncyEnabled}
+      />
 
       <motion.div
         data-expanded={expanded ? "true" : "false"}
-        data-shape={settings.shape}
+        data-shape={effectiveShape}
+        data-morph-ready={
+          dragVisual?.engaged && dragVisual.crossedThreshold ? "true" : "false"
+        }
         className="ni-island-body"
         initial={false}
         animate={{
-          width: targetBounds.width,
-          height: targetBounds.height,
+          width: visualBounds.width,
+          height: visualBounds.height,
           ...cornerRadii,
         }}
-        transition={LIQUID_ISLAND_SPRING}
+        transition={dragVisual?.engaged ? activeBounceSpring : shellSpring}
+        onPointerDown={!expanded ? handleShapePointerDown : undefined}
         onMouseEnter={() => {
           if (!expanded && welcomePeekMessage) {
             clearWelcomePeek();
@@ -1474,11 +1811,16 @@ export function IslandShell({
         }}
         onClick={() => {
           if (!expanded) {
+            const isUpdateBanner = banner?.appKey === "bezell-update";
             const nextWidget = resolvePeekClickWidget({
               bannerActive: Boolean(banner),
               eyedropperActive: controls.eyedropperActive,
               liveHud,
               mediaPeekActive,
+              focusTimerRunning: focusTimer.running,
+              mediaIsPlaying: media.isPlaying && Boolean(media.title),
+              agentPromptActive: Boolean(agents.activePrompt),
+              smartRoutingEnabled: motionPrefs.smartClickRouting,
               visibleWidgets,
               fallbackWidget: effectiveWidget,
             });
@@ -1499,6 +1841,10 @@ export function IslandShell({
             if (liveHud) setLiveHud(null);
             if (mediaPeekActive) setMediaPeekActive(false);
             if (welcomePeekMessage) clearWelcomePeek();
+            if (isUpdateBanner) {
+              adapter.openSettingsWindow("privacy").catch(() => {});
+              return;
+            }
             if (nextWidget !== activeWidget) {
               onActiveWidgetChange(nextWidget);
             }
@@ -1507,7 +1853,12 @@ export function IslandShell({
         }}
         onWheel={handleWheelCycle}
         style={{
-          cursor: expanded ? "default" : "pointer",
+          cursor: dragVisual?.engaged
+            ? "grabbing"
+            : expanded
+              ? "default"
+              : "pointer",
+          touchAction: expanded ? undefined : "none",
         }}
       >
         <AnimatePresence mode="popLayout" initial={false}>
@@ -1761,12 +2112,15 @@ export function IslandShell({
                       />
                     )}
                     {controls.keepAwakeActive && (
-                      <span
+                      <button
+                        type="button"
                         title="Keep Awake active"
-                        className="flex items-center text-[#ffb340]"
+                        aria-label="Open Quick Controls"
+                        onClick={(e) => openSmartBadgeWidget(e, "controls")}
+                        className="flex items-center rounded p-0.5 text-[#ffb340] transition-colors hover:bg-white/[0.1] focus:outline-none"
                       >
                         <Coffee className="h-3 w-3" />
-                      </span>
+                      </button>
                     )}
                     {media.isPlaying && (
                       <div className="relative flex h-5 w-5 shrink-0 items-center justify-center">
@@ -1843,10 +2197,15 @@ export function IslandShell({
                   {/* Right: Agent Alert Dot or Live Equalizer */}
                   <div className="flex shrink-0 items-center gap-1.5">
                     {agents.activePrompt && (
-                      <span
+                      <button
+                        type="button"
                         title={agents.activePrompt.title}
-                        className="h-2 w-2 rounded-full bg-[#ffb340]"
-                      />
+                        aria-label="Open Coding Agents"
+                        onClick={(e) => openSmartBadgeWidget(e, "coding-agents")}
+                        className="flex h-4 w-4 items-center justify-center rounded-full transition-colors hover:bg-white/[0.1] focus:outline-none"
+                      >
+                        <span className="h-2 w-2 rounded-full bg-[#ffb340]" />
+                      </button>
                     )}
                     {media.isPlaying && (
                       <div className="flex h-3 items-end gap-[2px]">
@@ -1869,11 +2228,13 @@ export function IslandShell({
                   if (!slot) return null;
                   const onSlotClick = (e: React.MouseEvent) => {
                     e.stopPropagation();
-                    const nextWidget = resolveIdleSlotClickWidget(
-                      slot.kind,
-                      visibleWidgets,
-                      effectiveWidget
-                    );
+                    const nextWidget = motionPrefs.smartClickRouting
+                      ? resolveIdleSlotClickWidget(
+                          slot.kind,
+                          visibleWidgets,
+                          effectiveWidget
+                        )
+                      : effectiveWidget;
                     if (nextWidget !== activeWidget) {
                       onActiveWidgetChange(nextWidget);
                     }
@@ -1996,12 +2357,15 @@ export function IslandShell({
                         />
                       )}
                       {controls.keepAwakeActive && (
-                        <span
+                        <button
+                          type="button"
                           title="Keep Awake active"
-                          className="flex items-center text-[#ffb340]"
+                          aria-label="Open Quick Controls"
+                          onClick={(e) => openSmartBadgeWidget(e, "controls")}
+                          className="flex items-center rounded p-0.5 text-[#ffb340] transition-colors hover:bg-white/[0.1] focus:outline-none"
                         >
                           <Coffee className="h-3 w-3" />
-                        </span>
+                        </button>
                       )}
                       {renderIdleSlot(idlePillResolution.left)}
                     </div>
@@ -2009,10 +2373,15 @@ export function IslandShell({
                     <div className="flex shrink-0 items-center gap-1.5">
                       {renderIdleSlot(idlePillResolution.right)}
                       {agents.activePrompt && (
-                        <span
+                        <button
+                          type="button"
                           title={agents.activePrompt.title}
-                          className="h-2 w-2 rounded-full bg-[#ffb340]"
-                        />
+                          aria-label="Open Coding Agents"
+                          onClick={(e) => openSmartBadgeWidget(e, "coding-agents")}
+                          className="flex h-4 w-4 items-center justify-center rounded-full transition-colors hover:bg-white/[0.1] focus:outline-none"
+                        >
+                          <span className="h-2 w-2 rounded-full bg-[#ffb340]" />
+                        </button>
                       )}
                     </div>
                   </div>
@@ -2022,24 +2391,55 @@ export function IslandShell({
           ) : (
             <motion.div
               key="expanded-shell"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              custom={settings.edge}
+              variants={EXPANDED_SHELL_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transformTemplate={crispTransformTemplate}
               className="relative flex h-full w-full flex-col"
             >
-              {/* Subtle top collapse hit strip */}
-              <Tooltip label="Collapse island" side="bottom">
+              {/* Subtle top collapse & drag-morph hit strip */}
+              <Tooltip
+                label={
+                  motionPrefs.dragToMorphShape
+                    ? settings.shape === "notch"
+                      ? "Click to collapse · Drag down to float"
+                      : "Click to collapse · Drag up to dock"
+                    : "Collapse island"
+                }
+                side="bottom"
+              >
                 <button
                   type="button"
-                  aria-label="Close the island"
+                  aria-label={
+                    motionPrefs.dragToMorphShape
+                      ? "Close the island or drag to toggle Notch and Floating Pill"
+                      : "Close the island"
+                  }
+                  onPointerDown={
+                    motionPrefs.dragToMorphShape
+                      ? handleShapePointerDown
+                      : undefined
+                  }
                   onClick={(e) => {
                     e.stopPropagation();
                     onExpandedChange(false);
                   }}
-                  className="group absolute top-0 left-1/2 z-20 flex h-4 w-24 -translate-x-1/2 items-center justify-center focus:outline-none"
+                  style={
+                    motionPrefs.dragToMorphShape
+                      ? { touchAction: "none" }
+                      : undefined
+                  }
+                  className={`group absolute top-0 left-1/2 z-20 flex h-4 w-28 -translate-x-1/2 items-center justify-center focus:outline-none ${
+                    !motionPrefs.dragToMorphShape
+                      ? "cursor-pointer"
+                      : dragVisual?.engaged
+                        ? "cursor-grabbing"
+                        : "cursor-grab"
+                  }`}
                 >
-                  <span className="h-[3px] w-8 rounded-full bg-white/15 transition-[transform,background-color] duration-150 ease-out group-hover:scale-x-[1.35] group-hover:bg-white/35" />
+                  <span className="h-[3px] w-8 rounded-full bg-white/18 transition-[transform,background-color] duration-150 ease-out group-hover:scale-x-[1.35] group-hover:bg-white/42" />
                 </button>
               </Tooltip>
 
@@ -2233,7 +2633,12 @@ export function IslandShell({
 
                 {/* Right vertical dot navigation rail (gliding GPU active capsule) */}
                 <LayoutGroup id={railLayoutId}>
-                  <nav
+                  <motion.nav
+                    variants={RAIL_ENTRANCE_VARIANTS}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    transformTemplate={crispTransformTemplate}
                     aria-label="Island widgets"
                     className={`flex shrink-0 flex-col items-center justify-center pl-1 ${
                       visibleWidgets.length > 9 ? "gap-[3px]" : "gap-1.5"
@@ -2280,7 +2685,7 @@ export function IslandShell({
                         </Tooltip>
                       );
                     })}
-                  </nav>
+                  </motion.nav>
                 </LayoutGroup>
               </div>
             </motion.div>
@@ -2288,9 +2693,14 @@ export function IslandShell({
         </AnimatePresence>
       </motion.div>
 
-      {isNotch && (
-        <NotchEar side="end" color={settings.backgroundColor} edge={settings.edge} />
-      )}
+      <NotchEar
+        side="end"
+        color={settings.backgroundColor}
+        edge={settings.edge}
+        progress={earProgress}
+        immediate={Boolean(dragVisual?.engaged)}
+        bouncy={bouncyEnabled}
+      />
 
       {!adapter.openPreviewWindow && (
         <PreviewModal
@@ -2308,6 +2718,6 @@ export function IslandShell({
           onDeleteNote={handleDeleteNote}
         />
       )}
-    </div>
+    </motion.div>
   );
 }

@@ -1,6 +1,6 @@
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use crate::models::{AutoHideMode, MonitorInfo, BezellSettings};
+use crate::models::{AutoHideMode, BezellSettings, CursorProximityMode, MonitorInfo};
 
 pub const CANVAS_LOGICAL_WIDTH: f64 = 640.0;
 pub const CANVAS_LOGICAL_HEIGHT: f64 = 340.0;
@@ -387,6 +387,82 @@ pub fn is_cursor_in_edge_reveal_strip(
         "left" => cursor.0 <= rect.left + strip && (cursor.1 - cy).abs() <= half_span,
         "right" => cursor.0 >= rect.right - strip && (cursor.1 - cy).abs() <= half_span,
         _ => cursor.1 <= rect.top + strip && (cursor.0 - cx).abs() <= half_span,
+    }
+}
+
+/// Centered near-edge anticipation band (~34px logical depth) that peeks a sleek
+/// obsidian lip/bump when the island is auto-hidden behind a maximized window.
+pub fn is_cursor_in_edge_hint_zone(
+    cursor: (i32, i32),
+    rect: MonitorRect,
+    edge: &str,
+) -> bool {
+    let scale = rect.dpi_scale;
+    let depth = (34.0 * scale).round() as i32;
+    let half_span = (112.0 * scale).round() as i32;
+    let cx = (rect.left + rect.right) / 2;
+    let cy = (rect.top + rect.bottom) / 2;
+    match edge {
+        "bottom" => cursor.1 >= rect.bottom - depth && (cursor.0 - cx).abs() <= half_span,
+        "left" => cursor.0 <= rect.left + depth && (cursor.1 - cy).abs() <= half_span,
+        "right" => cursor.0 >= rect.right - depth && (cursor.1 - cy).abs() <= half_span,
+        _ => cursor.1 <= rect.top + depth && (cursor.0 - cx).abs() <= half_span,
+    }
+}
+
+/// Magnetic proximity halo (~26px logical) around the collapsed visible island pill.
+pub fn is_cursor_near_pill(
+    cursor: (i32, i32),
+    pill_rect: (i32, i32, i32, i32),
+    rect: MonitorRect,
+    edge: &str,
+) -> bool {
+    let halo = (26.0 * rect.dpi_scale).round() as i32;
+    let (l, t, r, b) = pill_rect;
+    let (hl, ht, hr, hb) = match edge {
+        "bottom" => (l - halo, t - halo, r + halo, rect.bottom),
+        "left" => (rect.left, t - halo, r + halo, b + halo),
+        "right" => (l - halo, t - halo, rect.right, b + halo),
+        _ => (l - halo, rect.top, r + halo, b + halo),
+    };
+    cursor.0 >= hl && cursor.0 <= hr && cursor.1 >= ht && cursor.1 <= hb
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ProximityCheckInput<'a> {
+    pub cursor: (i32, i32),
+    pub monitor: MonitorRect,
+    pub edge: &'a str,
+    pub pill_rect: (i32, i32, i32, i32),
+    pub is_auto_hidden: bool,
+    pub is_fullscreen: bool,
+    pub hover_to_reveal: bool,
+    pub is_expanded: bool,
+    pub is_revealed: bool,
+    pub is_event_peeking: bool,
+    pub is_shape_dragging: bool,
+}
+
+/// Pure classifier driving desktop cursor-proximity anticipation bumps with zero
+/// allocations and strict fullscreen suppression.
+pub fn compute_cursor_proximity(input: ProximityCheckInput<'_>) -> CursorProximityMode {
+    if input.is_fullscreen || input.is_expanded || input.is_shape_dragging {
+        return CursorProximityMode::None;
+    }
+
+    if input.is_auto_hidden && !input.is_revealed && !input.is_event_peeking {
+        if input.hover_to_reveal
+            && is_cursor_in_edge_hint_zone(input.cursor, input.monitor, input.edge)
+        {
+            return CursorProximityMode::EdgeHint;
+        }
+        return CursorProximityMode::None;
+    }
+
+    if is_cursor_near_pill(input.cursor, input.pill_rect, input.monitor, input.edge) {
+        CursorProximityMode::NearPill
+    } else {
+        CursorProximityMode::None
     }
 }
 
@@ -1288,5 +1364,124 @@ mod tests {
         b.dpi_scale = 1.25;
         b.right = 2560;
         assert_ne!(a.geometry_sig(), b.geometry_sig());
+    }
+
+    #[test]
+    fn cursor_proximity_emits_edge_hint_when_hidden_and_near_pill_when_visible() {
+        let mon = MonitorRect {
+            handle: 1,
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+            dpi_scale: 1.0,
+        };
+        let pill_rect = (860, 0, 1060, 32);
+
+        // Auto-hidden behind maximized window: approaching top center shows EdgeHint
+        assert_eq!(
+            compute_cursor_proximity(ProximityCheckInput {
+                cursor: (960, 20),
+                monitor: mon,
+                edge: "top",
+                pill_rect,
+                is_auto_hidden: true,
+                is_fullscreen: false,
+                hover_to_reveal: true,
+                is_expanded: false,
+                is_revealed: false,
+                is_event_peeking: false,
+                is_shape_dragging: false,
+            }),
+            CursorProximityMode::EdgeHint
+        );
+
+        // Far from top center -> None
+        assert_eq!(
+            compute_cursor_proximity(ProximityCheckInput {
+                cursor: (960, 120),
+                monitor: mon,
+                edge: "top",
+                pill_rect,
+                is_auto_hidden: true,
+                is_fullscreen: false,
+                hover_to_reveal: true,
+                is_expanded: false,
+                is_revealed: false,
+                is_event_peeking: false,
+                is_shape_dragging: false,
+            }),
+            CursorProximityMode::None
+        );
+
+        // Fullscreen games always suppress proximity bump
+        assert_eq!(
+            compute_cursor_proximity(ProximityCheckInput {
+                cursor: (960, 12),
+                monitor: mon,
+                edge: "top",
+                pill_rect,
+                is_auto_hidden: true,
+                is_fullscreen: true,
+                hover_to_reveal: true,
+                is_expanded: false,
+                is_revealed: false,
+                is_event_peeking: false,
+                is_shape_dragging: false,
+            }),
+            CursorProximityMode::None
+        );
+
+        // Visible & collapsed: cursor within 26px halo triggers NearPill
+        assert_eq!(
+            compute_cursor_proximity(ProximityCheckInput {
+                cursor: (960, 52),
+                monitor: mon,
+                edge: "top",
+                pill_rect,
+                is_auto_hidden: false,
+                is_fullscreen: false,
+                hover_to_reveal: true,
+                is_expanded: false,
+                is_revealed: false,
+                is_event_peeking: false,
+                is_shape_dragging: false,
+            }),
+            CursorProximityMode::NearPill
+        );
+
+        // Expanded or actively dragging suppresses NearPill
+        assert_eq!(
+            compute_cursor_proximity(ProximityCheckInput {
+                cursor: (960, 20),
+                monitor: mon,
+                edge: "top",
+                pill_rect,
+                is_auto_hidden: false,
+                is_fullscreen: false,
+                hover_to_reveal: true,
+                is_expanded: true,
+                is_revealed: false,
+                is_event_peeking: false,
+                is_shape_dragging: false,
+            }),
+            CursorProximityMode::None
+        );
+        assert_eq!(
+            compute_cursor_proximity(ProximityCheckInput {
+                cursor: (960, 20),
+                monitor: mon,
+                edge: "top",
+                pill_rect,
+                is_auto_hidden: false,
+                is_fullscreen: false,
+                hover_to_reveal: true,
+                is_expanded: false,
+                is_revealed: false,
+                is_event_peeking: false,
+                is_shape_dragging: true,
+            }),
+            CursorProximityMode::None
+        );
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "bezell"
-version = "1.0.0"
+version = "1.0.1"
 description = "Bezell — Liquid Dynamic Island utility for Windows"
 authors = ["Naphier Awalie"]
 license-file = "../../../LICENSE"

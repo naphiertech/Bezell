@@ -509,6 +509,12 @@ export function SettingsApp() {
         if (clean) setAppVersion(clean);
       })
       .catch(() => {});
+    adapter
+      .getCachedUpdateResult?.()
+      .then((res) => {
+        if (res) setUpdateResult(res);
+      })
+      .catch(() => {});
 
     return adapter.subscribe((evt) => {
       if (evt.type === "settings") setSettings(evt.payload);
@@ -520,6 +526,7 @@ export function SettingsApp() {
       }
       if (evt.type === "agents") setBridgePort(evt.payload.bridgePort);
       if (evt.type === "hotkey-status") setHotkeyStatus(evt.payload);
+      if (evt.type === "update-result") setUpdateResult(evt.payload);
       if (evt.type === "update-progress") {
         setUpdateProgress(evt.payload);
         if (evt.payload.stage === "error") {
@@ -612,6 +619,9 @@ export function SettingsApp() {
       globalHotkey: partial.globalHotkey
         ? { ...prev.globalHotkey, ...partial.globalHotkey }
         : prev.globalHotkey,
+      motion: partial.motion
+        ? { ...prev.motion, ...partial.motion }
+        : prev.motion,
     }));
     adapter.updateSettings(partial).catch(() => {});
   };
@@ -1147,6 +1157,75 @@ export function SettingsApp() {
                   {hotkeyStatus.error}
                 </p>
               )}
+            </div>
+
+            {/* Motion & Gestures */}
+            <div className="space-y-3.5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+              <div>
+                <div className="text-[13.5px] font-semibold text-white">
+                  Motion &amp; Gestures
+                </div>
+                <div className="mt-0.5 text-[11.5px] text-white/45">
+                  Customize spring bounce, scroll fade transitions, edge bumps,
+                  drag morphing, and smart click routing.
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <ToggleSwitch
+                  label="Bouncy elastic animations"
+                  hint="Lively spring overshoot when opening, morphing shapes, and popping HUDs."
+                  checked={settings.motion.bouncyAnimations}
+                  onChange={(v) =>
+                    patch({
+                      motion: { ...settings.motion, bouncyAnimations: v },
+                    })
+                  }
+                />
+                <ToggleSwitch
+                  label="Fluid scroll & widget transitions"
+                  hint="Directional fade-in and fade-out when scrolling or switching widgets."
+                  checked={settings.motion.fluidScrollTransitions}
+                  onChange={(v) =>
+                    patch({
+                      motion: {
+                        ...settings.motion,
+                        fluidScrollTransitions: v,
+                      },
+                    })
+                  }
+                />
+                <ToggleSwitch
+                  label="Cursor edge proximity bump"
+                  hint="Magnetic pill swell when hovering nearby and an 8px lip bump on hidden edges."
+                  checked={settings.motion.cursorProximityBump}
+                  onChange={(v) =>
+                    patch({
+                      motion: { ...settings.motion, cursorProximityBump: v },
+                    })
+                  }
+                />
+                <ToggleSwitch
+                  label="Drag to morph Notch & Floating Pill"
+                  hint="Click and drag down or up on the pill or top handle to detach and dock."
+                  checked={settings.motion.dragToMorphShape}
+                  onChange={(v) =>
+                    patch({
+                      motion: { ...settings.motion, dragToMorphShape: v },
+                    })
+                  }
+                />
+                <ToggleSwitch
+                  label="Smart pill click routing"
+                  hint="Clicking the pill opens what is active (playing music, timer, or clicked icon)."
+                  checked={settings.motion.smartClickRouting}
+                  onChange={(v) =>
+                    patch({
+                      motion: { ...settings.motion, smartClickRouting: v },
+                    })
+                  }
+                />
+              </div>
             </div>
 
             {/* Auto-Hide & Peeking */}
@@ -1887,7 +1966,7 @@ export function SettingsApp() {
               </form>
             </div>
 
-            {/* Updates & Version (strictly on-demand, zero background polling) */}
+            {/* Updates & Version (optional startup check + 1-click signed install) */}
             <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
@@ -1902,8 +1981,9 @@ export function SettingsApp() {
                     )}
                   </div>
                   <p className="mt-0.5 text-[11.5px] text-white/45">
-                    Zero background polling — only contacts GitHub Releases when
-                    you click.
+                    Optionally checks GitHub Releases once on launch for new
+                    versions — zero personal data or telemetry, never installs
+                    without your click.
                   </p>
                 </div>
 
@@ -1915,6 +1995,15 @@ export function SettingsApp() {
                 >
                   {checkingUpdates ? "Checking…" : "Check for Updates"}
                 </button>
+              </div>
+
+              <div className="border-t border-white/8 pt-2.5">
+                <ToggleSwitch
+                  label="Automatically check for updates"
+                  hint="Notifies once per new release in the island and system tray."
+                  checked={settings.autoCheckUpdates}
+                  onChange={(v) => patch({ autoCheckUpdates: v })}
+                />
               </div>
 
               {updateResult && updateResult.status === "up-to-date" && (

@@ -236,6 +236,9 @@ export class MockIslandAdapter implements IslandBackendAdapter {
       globalHotkey: patch.globalHotkey
         ? { ...this.settings.globalHotkey, ...patch.globalHotkey }
         : this.settings.globalHotkey,
+      motion: patch.motion
+        ? { ...this.settings.motion, ...patch.motion }
+        : this.settings.motion,
     };
     this.emit({ type: "settings", payload: structuredClone(this.settings) });
     return structuredClone(this.settings);

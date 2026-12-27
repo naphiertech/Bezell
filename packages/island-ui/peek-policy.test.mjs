@@ -9,10 +9,22 @@ import {
   shouldTriggerFirstLaunchPeek,
 } from "./src/peek-policy.ts";
 import {
+  LIQUID_BOUNCE_SPRING,
+  LIQUID_COLLAPSE_SPRING,
+  LIQUID_CRISP_SPRING,
+  LIQUID_EXPAND_SPRING,
+  LIQUID_PROXIMITY_SPRING,
   WIDGET_DIRECTIONAL_VARIANTS,
   computeWidgetSlideDirection,
   crispTransformTemplate,
+  selectIslandShellSpring,
 } from "./src/motion.ts";
+import {
+  computeRubberBandDisplacement,
+  evaluateShapeDragFrame,
+  projectPullDelta,
+  shouldEngageShapeDrag,
+} from "./src/drag-morph.ts";
 import {
   computeIdlePillBounds,
   resolveIdlePillSlots,
@@ -321,6 +333,60 @@ test("resolvePeekClickWidget deep-links to matching widgets with disabled fallba
     }),
     "now-playing"
   );
+  // Active playback (even after 2.6s mediaPeekActive expires) routes to now-playing
+  assert.equal(
+    resolvePeekClickWidget({
+      bannerActive: false,
+      eyedropperActive: false,
+      liveHud: null,
+      mediaPeekActive: false,
+      mediaIsPlaying: true,
+      visibleWidgets: all,
+      fallbackWidget: "clock",
+    }),
+    "now-playing"
+  );
+  // Running focus timer takes priority over playing music
+  assert.equal(
+    resolvePeekClickWidget({
+      bannerActive: false,
+      eyedropperActive: false,
+      liveHud: null,
+      mediaPeekActive: false,
+      focusTimerRunning: true,
+      mediaIsPlaying: true,
+      visibleWidgets: all,
+      fallbackWidget: "clock",
+    }),
+    "focus-timer"
+  );
+  // Waiting coding agent routes to coding-agents when idle
+  assert.equal(
+    resolvePeekClickWidget({
+      bannerActive: false,
+      eyedropperActive: false,
+      liveHud: null,
+      mediaPeekActive: false,
+      agentPromptActive: true,
+      visibleWidgets: [...all, "coding-agents"],
+      fallbackWidget: "clock",
+    }),
+    "coding-agents"
+  );
+  // Disabling smart click routing always stays on fallback widget
+  assert.equal(
+    resolvePeekClickWidget({
+      bannerActive: true,
+      eyedropperActive: false,
+      liveHud: null,
+      mediaPeekActive: true,
+      mediaIsPlaying: true,
+      smartRoutingEnabled: false,
+      visibleWidgets: all,
+      fallbackWidget: "clock",
+    }),
+    "clock"
+  );
   // Disabled widget falls back cleanly
   assert.equal(
     resolvePeekClickWidget({
@@ -335,16 +401,148 @@ test("resolvePeekClickWidget deep-links to matching widgets with disabled fallba
   );
 });
 
-test("crispTransformTemplate clears residual subpixel transforms to none at rest", () => {
+test("crispTransformTemplate clears residual subpixel transforms and identity scale to none at rest", () => {
   assert.equal(crispTransformTemplate({ x: 0, y: 0 }, "translateY(0px)"), "none");
   assert.equal(
-    crispTransformTemplate({ x: "0px", y: "-0.08px" }, "translateY(-0.08px)"),
+    crispTransformTemplate({ x: "0px", y: "-0.08px", scale: 1 }, "translateY(-0.08px) scale(1)"),
     "none"
+  );
+  assert.equal(
+    crispTransformTemplate({ x: "0px", y: "0px", scale: 1.024 }, "scale(1.024)"),
+    "scale(1.024)"
   );
   assert.equal(
     crispTransformTemplate({ x: "0px", y: "-46px" }, "translateY(-46px)"),
     "translateY(-46px)"
   );
+});
+
+test("selectIslandShellSpring applies asymmetric bouncy open vs crisp collapse physics", () => {
+  assert.equal(
+    selectIslandShellSpring({
+      expanded: true,
+      wasExpanded: false,
+      shapeChanged: false,
+      hasLiveOverlay: false,
+      proximityActive: false,
+    }),
+    LIQUID_EXPAND_SPRING
+  );
+  assert.equal(
+    selectIslandShellSpring({
+      expanded: false,
+      wasExpanded: true,
+      shapeChanged: false,
+      hasLiveOverlay: false,
+      proximityActive: false,
+    }),
+    LIQUID_COLLAPSE_SPRING
+  );
+  assert.equal(
+    selectIslandShellSpring({
+      expanded: false,
+      wasExpanded: false,
+      shapeChanged: true,
+      hasLiveOverlay: false,
+      proximityActive: false,
+    }),
+    LIQUID_BOUNCE_SPRING
+  );
+  assert.equal(
+    selectIslandShellSpring({
+      expanded: false,
+      wasExpanded: false,
+      shapeChanged: false,
+      hasLiveOverlay: false,
+      proximityActive: true,
+    }),
+    LIQUID_PROXIMITY_SPRING
+  );
+  assert.equal(
+    selectIslandShellSpring({
+      expanded: true,
+      wasExpanded: false,
+      shapeChanged: true,
+      hasLiveOverlay: false,
+      proximityActive: false,
+      bouncy: false,
+    }),
+    LIQUID_CRISP_SPRING
+  );
+});
+
+test("drag-morph disambiguates clicks from drags, rubber-bands across all 4 edges, and commits on threshold or flick", () => {
+  // Fast sloppy click with slight diagonal drift must NOT engage drag
+  assert.equal(shouldEngageShapeDrag(4, 2), false);
+  assert.equal(shouldEngageShapeDrag(8, 9), false);
+  assert.equal(shouldEngageShapeDrag(8, 3), true);
+
+  // Pull-axis projection matches all 4 edges
+  assert.equal(projectPullDelta("top", 0, 20).pullDelta, 20);
+  assert.equal(projectPullDelta("bottom", 0, -20).pullDelta, 20);
+  assert.equal(projectPullDelta("left", 20, 0).pullDelta, 20);
+  assert.equal(projectPullDelta("right", -20, 0).pullDelta, 20);
+
+  // Pulling Notch down past 24px previews Floating, retracts ears, and commits on release
+  const detach = evaluateShapeDragFrame({
+    shape: "notch",
+    edge: "top",
+    dx: 2,
+    dy: 28,
+    elapsedMs: 180,
+    alreadyEngaged: false,
+  });
+  assert.equal(detach.engaged, true);
+  assert.equal(detach.crossedThreshold, true);
+  assert.equal(detach.previewShape, "floating");
+  assert.equal(detach.shouldCommitOnRelease, true);
+  assert.equal(detach.targetShapeOnRelease, "floating");
+  assert.equal(detach.earProgress, 0);
+  assert.ok(detach.offsetY > 12 && detach.offsetY < 38);
+
+  // Pushing Floating Pill up past 24px previews Notch, blooms ears, and commits on release
+  const dock = evaluateShapeDragFrame({
+    shape: "floating",
+    edge: "top",
+    dx: 0,
+    dy: -26,
+    elapsedMs: 160,
+    alreadyEngaged: false,
+  });
+  assert.equal(dock.engaged, true);
+  assert.equal(dock.crossedThreshold, true);
+  assert.equal(dock.previewShape, "notch");
+  assert.equal(dock.shouldCommitOnRelease, true);
+  assert.equal(dock.targetShapeOnRelease, "notch");
+  assert.equal(dock.earProgress, 1);
+  assert.ok(dock.offsetY < -8 && dock.offsetY > -15);
+
+  // Fast downward flick of 15px in 30ms commits even below 24px distance threshold
+  const flick = evaluateShapeDragFrame({
+    shape: "notch",
+    edge: "top",
+    dx: 0,
+    dy: 15,
+    elapsedMs: 30,
+    alreadyEngaged: true,
+  });
+  assert.equal(flick.crossedThreshold, false);
+  assert.equal(flick.shouldCommitOnRelease, true);
+  assert.equal(flick.targetShapeOnRelease, "floating");
+
+  // Over-pulling further down on an already-Floating pill rubber-bands gently and never flips shape
+  const overPull = evaluateShapeDragFrame({
+    shape: "floating",
+    edge: "top",
+    dx: 0,
+    dy: 40,
+    elapsedMs: 200,
+    alreadyEngaged: true,
+  });
+  assert.equal(overPull.shouldCommitOnRelease, false);
+  assert.equal(overPull.previewShape, "floating");
+  assert.ok(overPull.offsetY > 0 && overPull.offsetY < 9);
+  assert.ok(computeRubberBandDisplacement("notch", -50) > -9);
 });
 
 test("resolveIdlePillSlots balances default pair, falls back before city is set, and shrinks when empty", () => {
@@ -450,12 +648,16 @@ test("computeWidgetSlideDirection and directional variants honor rail direction,
   assert.equal(computeWidgetSlideDirection(11, 0, 12, 1), 1);
   assert.equal(computeWidgetSlideDirection(0, 11, 12, -1), -1);
 
-  const downPtr = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: 1, input: "pointer" });
-  const upPtr = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: -1, input: "pointer" });
-  const downKey = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: 1, input: "keyboard" });
-  assert.equal(downPtr.y, 18);
-  assert.equal(upPtr.y, -18);
+  const downPtr = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: 1, input: "pointer", fluid: true });
+  const upPtr = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: -1, input: "pointer", fluid: true });
+  const downKey = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: 1, input: "keyboard", fluid: true });
+  const instant = WIDGET_DIRECTIONAL_VARIANTS.initial({ direction: 1, input: "pointer", fluid: false });
+  assert.equal(downPtr.y, 24);
+  assert.equal(downPtr.scale, 0.965);
+  assert.equal(upPtr.y, -24);
   assert.equal(downKey.y, 8);
+  assert.equal(instant.y, 0);
+  assert.equal(instant.opacity, 1);
 });
 
 test("formatFirstLaunchWelcomeMessage reflects configured hotkey or hover-only fallback", () => {

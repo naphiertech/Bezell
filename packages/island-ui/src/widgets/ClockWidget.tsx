@@ -200,7 +200,7 @@ export const ClockWidget = React.memo(function ClockWidget({
         const offMin = getUtcOffsetMinutes(date, city.timeZone);
         return {
           ...city,
-          mini: mini.replace(/\s?(AM|PM)/i, (m) => m.trim().toLowerCase().slice(0, 1)),
+          mini: mini.replace(/\s+/g, " ").trim(),
           isDay: h24 >= 6 && h24 < 19,
           delta: formatHourDelta(offMin, localOffsetMin),
         };
@@ -213,7 +213,7 @@ export const ClockWidget = React.memo(function ClockWidget({
   const colonBright = Number(hero.second) % 2 === 0;
 
   return (
-    <div className="flex h-full w-full items-stretch gap-3.5 px-1 py-0.5">
+    <div className="flex h-full w-full items-stretch gap-3 px-1 py-0.5">
       {/* Left: Precision Hero Instrument */}
       <div className="relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden py-1">
         <AnimatePresence
@@ -245,9 +245,9 @@ export const ClockWidget = React.memo(function ClockWidget({
               </div>
             </div>
 
-            {/* Center Big Tabular Time with Live Seconds */}
+            {/* Center Big Tabular Time with Inline Live Seconds & Period */}
             <div className="flex items-baseline gap-1">
-              <span className="text-[46px] leading-none font-light tracking-[-0.045em] text-white tabular-nums">
+              <span className="text-[38px] leading-none font-light tracking-[-0.045em] text-white tabular-nums">
                 {hero.hour}
                 <span
                   className="inline-block px-[1px] transition-opacity duration-300"
@@ -257,16 +257,14 @@ export const ClockWidget = React.memo(function ClockWidget({
                 </span>
                 {hero.minute}
               </span>
-              <div className="ml-1 flex flex-col justify-end pb-0.5 leading-tight">
-                {hero.period && (
-                  <span className="text-[10.5px] font-semibold tracking-[0.06em] text-white/75">
-                    {hero.period}
-                  </span>
-                )}
-                <span className="text-[11px] font-normal text-white/35 tabular-nums">
-                  :{hero.second}
+              <span className="text-[18px] leading-none font-light tracking-[-0.02em] text-white/38 tabular-nums">
+                :{hero.second}
+              </span>
+              {hero.period && (
+                <span className="ml-1 text-[11px] leading-none font-semibold tracking-[0.06em] text-white/75 uppercase">
+                  {hero.period}
                 </span>
-              </div>
+              )}
             </div>
 
             {/* Bottom Location + 12H/24H Switch */}
@@ -296,7 +294,7 @@ export const ClockWidget = React.memo(function ClockWidget({
       <div className="my-1.5 w-px shrink-0 bg-white/[0.08]" />
 
       {/* Right: World Clock Matrix + Anchored Settings */}
-      <div className="flex w-[158px] shrink-0 flex-col justify-between py-0.5">
+      <div className="flex w-[176px] shrink-0 flex-col justify-between py-0.5">
         <div className="flex items-center justify-between px-1.5 pb-1">
           <span className="text-[9.5px] font-semibold tracking-[0.14em] text-white/35 uppercase">
             World

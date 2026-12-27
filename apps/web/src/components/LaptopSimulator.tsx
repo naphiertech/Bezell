@@ -22,9 +22,15 @@ import {
   ALL_WIDGET_IDS,
   MockIslandAdapter,
   WIDGET_META,
+  type CursorProximityMode,
   type WidgetId,
 } from "@bezell/island-core";
-import { IslandShell, LIQUID_PILL_SPRING } from "@bezell/island-ui";
+import {
+  IslandShell,
+  LIQUID_BOUNCE_SPRING,
+  LIQUID_PILL_SPRING,
+  crispTransformTemplate,
+} from "@bezell/island-ui";
 import { BrandMark, WindowsIcon } from "./BrandMark";
 
 const FEATURED_WIDGETS: WidgetId[] = [
@@ -89,6 +95,8 @@ export function LaptopSimulator() {
   const [showAllWidgets, setShowAllWidgets] = useState(false);
   const [isPlayingDemo, setIsPlayingDemo] = useState(false);
   const [shape, setShape] = useState<"notch" | "floating">("notch");
+  const [cursorProximity, setCursorProximity] =
+    useState<CursorProximityMode>("none");
   const [hudDemoIndex, setHudDemoIndex] = useState(0);
   const [isFullscreenOverlay, setIsFullscreenOverlay] = useState(false);
   const [taskbarTime, setTaskbarTime] = useState("10:42 AM");
@@ -236,6 +244,23 @@ export function LaptopSimulator() {
                 ? "relative flex h-full w-full flex-col justify-between bg-[#e9eaee]"
                 : "relative flex min-h-[244px] w-full flex-col justify-between overflow-hidden rounded-t-[16px] border-[7px] border-obsidian bg-[#e9eaee] shadow-[var(--shadow-elevated)] sm:aspect-[16/10] sm:min-h-0 sm:rounded-t-[20px] sm:border-[10px]"
             }
+            onPointerMove={(e) => {
+              if (expanded) {
+                if (cursorProximity !== "none") setCursorProximity("none");
+                return;
+              }
+              const rect = e.currentTarget.getBoundingClientRect();
+              const relY = e.clientY - rect.top;
+              const relX = Math.abs(e.clientX - (rect.left + rect.width / 2));
+              const next: CursorProximityMode =
+                relY >= 0 && relY <= 72 && relX <= 156 ? "near-pill" : "none";
+              if (next !== cursorProximity) {
+                setCursorProximity(next);
+              }
+            }}
+            onPointerLeave={() => {
+              if (cursorProximity !== "none") setCursorProximity("none");
+            }}
             onClick={(e) => {
               if (e.target === e.currentTarget && expanded) {
                 setExpanded(false);
@@ -243,10 +268,12 @@ export function LaptopSimulator() {
             }}
           >
             {/* Top-edge Live Liquid Island (optically scaled on narrow phones when expanded so metrics never truncate or collide with the taskbar) */}
-            <div
-              className={`relative z-20 flex w-full justify-center ${
-                shape === "floating" ? "pt-2.5 sm:pt-3" : "-mt-[1px] pt-0"
-              }`}
+            <motion.div
+              initial={false}
+              animate={{ y: shape === "floating" ? 11 : 0 }}
+              transition={LIQUID_BOUNCE_SPRING}
+              transformTemplate={crispTransformTemplate}
+              className="relative z-20 -mt-[1px] flex w-full justify-center"
             >
               <div
                 className={`flex justify-center ${
@@ -261,10 +288,11 @@ export function LaptopSimulator() {
                   onExpandedChange={setExpanded}
                   activeWidget={activeWidget}
                   onActiveWidgetChange={setActiveWidget}
+                  cursorProximity={cursorProximity}
                   enableDemoAudio
                 />
               </div>
-            </div>
+            </motion.div>
 
             {/* Exit fullscreen button when in Try-on-screen mode */}
             {isFullscreenOverlay && (

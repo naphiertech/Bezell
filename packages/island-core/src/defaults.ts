@@ -110,7 +110,7 @@ export const DEFAULT_SETTINGS: BezellSettings = {
   hoverToReveal: true,
   peekOnEventsWhileHidden: true,
   autoHideDelayMs: 1400,
-  startWithWindows: false,
+  startWithWindows: true,
   showPrivacyDots: true,
   ignoredPrivacyApps: [],
   worldCities: [
@@ -158,6 +158,15 @@ export const DEFAULT_SETTINGS: BezellSettings = {
     enabled: true,
     shortcut: "Alt+Shift+N",
   },
+  motion: {
+    bouncyAnimations: true,
+    fluidScrollTransitions: true,
+    cursorProximityBump: true,
+    dragToMorphShape: true,
+    smartClickRouting: true,
+  },
+  autoCheckUpdates: true,
+  lastNotifiedUpdateVersion: null,
   hasCompletedFirstLaunch: true,
 };
 

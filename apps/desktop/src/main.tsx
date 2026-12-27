@@ -3,11 +3,19 @@ import ReactDOM from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { MotionConfig, motion } from "framer-motion";
-import type { AutoHideState, BezellSettings, WidgetId } from "@bezell/island-core";
+import type {
+  AutoHideState,
+  BezellSettings,
+  CursorProximityMode,
+  WidgetId,
+} from "@bezell/island-core";
 import { DEFAULT_SETTINGS } from "@bezell/island-core";
 import {
   IslandShell,
-  LIQUID_ISLAND_SPRING,
+  LIQUID_BOUNCE_SPRING,
+  LIQUID_COLLAPSE_SPRING,
+  LIQUID_CRISP_SPRING,
+  LIQUID_PROXIMITY_SPRING,
   crispTransformTemplate,
 } from "@bezell/island-ui";
 import { TauriIslandAdapter } from "./tauri-adapter";
@@ -23,6 +31,8 @@ function DesktopIslandApp() {
     focusAssistQuiet: false,
   });
   const [edgeRevealed, setEdgeRevealed] = useState(false);
+  const [cursorProximity, setCursorProximity] =
+    useState<CursorProximityMode>("none");
   const [eventPeeking, setEventPeeking] = useState(false);
   const [osFileDragActive, setOsFileDragActive] = useState(false);
   const prevHideModeRef = useRef<AutoHideState["mode"]>("visible");
@@ -58,6 +68,9 @@ function DesktopIslandApp() {
       }
       if (evt.type === "file-drag") {
         setOsFileDragActive(evt.payload.active);
+      }
+      if (evt.type === "cursor-proximity") {
+        setCursorProximity(evt.payload);
       }
       if (evt.type === "agents" && evt.payload.activePrompt) {
         setActiveWidget("coding-agents");
@@ -113,12 +126,22 @@ function DesktopIslandApp() {
   const isFloating = settings.shape === "floating";
   const alignmentClass =
     settings.edge === "bottom"
-      ? `items-end justify-center ${isFloating ? "pb-2" : "pb-0"}`
+      ? "items-end justify-center"
       : settings.edge === "left"
-        ? `items-center justify-start ${isFloating ? "pl-2" : "pl-0"}`
+        ? "items-center justify-start"
         : settings.edge === "right"
-          ? `items-center justify-end ${isFloating ? "pr-2" : "pr-0"}`
-          : `items-start justify-center ${isFloating ? "pt-2" : "pt-0"}`;
+          ? "items-center justify-end"
+          : "items-start justify-center";
+
+  const floatingOffset = !isFloating
+    ? { x: 0, y: 0 }
+    : settings.edge === "bottom"
+      ? { x: 0, y: -8 }
+      : settings.edge === "left"
+        ? { x: 8, y: 0 }
+        : settings.edge === "right"
+          ? { x: -8, y: 0 }
+          : { x: 0, y: 8 };
 
   const hiddenOffset =
     settings.edge === "bottom"
@@ -128,6 +151,38 @@ function DesktopIslandApp() {
         : settings.edge === "right"
           ? { x: 46, y: 0 }
           : { x: 0, y: -46 };
+
+  // Sleek ~8px obsidian bump peeking out when cursor approaches a hidden edge
+  const edgeHintOffset =
+    settings.edge === "bottom"
+      ? { x: 0, y: 22 }
+      : settings.edge === "left"
+        ? { x: -22, y: 0 }
+        : settings.edge === "right"
+          ? { x: 22, y: 0 }
+          : { x: 0, y: -22 };
+
+  const proximityEnabled = settings.motion?.cursorProximityBump ?? true;
+  const bouncyEnabled = settings.motion?.bouncyAnimations ?? true;
+  const effectiveProximity: CursorProximityMode = proximityEnabled
+    ? cursorProximity
+    : "none";
+
+  const showingEdgeHint =
+    hiddenByAutoHide && effectiveProximity === "edge-hint";
+  const wrapperPos = hiddenByAutoHide
+    ? showingEdgeHint
+      ? edgeHintOffset
+      : hiddenOffset
+    : floatingOffset;
+  const wrapperOpacity = hiddenByAutoHide && !showingEdgeHint ? 0 : 1;
+  const wrapperTransition = !bouncyEnabled
+    ? LIQUID_CRISP_SPRING
+    : hiddenByAutoHide
+      ? showingEdgeHint
+        ? LIQUID_PROXIMITY_SPRING
+        : LIQUID_COLLAPSE_SPRING
+      : LIQUID_BOUNCE_SPRING;
 
   return (
     <div
@@ -147,11 +202,11 @@ function DesktopIslandApp() {
         className="flex"
         initial={false}
         animate={{
-          x: hiddenByAutoHide ? hiddenOffset.x : 0,
-          y: hiddenByAutoHide ? hiddenOffset.y : 0,
-          opacity: hiddenByAutoHide ? 0 : 1,
+          x: wrapperPos.x,
+          y: wrapperPos.y,
+          opacity: wrapperOpacity,
         }}
-        transition={LIQUID_ISLAND_SPRING}
+        transition={wrapperTransition}
         transformTemplate={crispTransformTemplate}
         style={{
           pointerEvents: hiddenByAutoHide ? "none" : "auto",
@@ -166,6 +221,7 @@ function DesktopIslandApp() {
           onOpenSettings={() => adapter.openSettingsWindow()}
           hideState={hideState}
           isHidden={hiddenByAutoHide}
+          cursorProximity={effectiveProximity}
           onEventPeekChange={setEventPeeking}
         />
       </motion.div>

@@ -30,6 +30,7 @@ export interface IslandBackendAdapter {
   resetSettings?(): Promise<BezellSettings>;
   getHotkeyStatus?(): Promise<HotkeyStatus>;
   getAppVersion?(): Promise<string>;
+  getCachedUpdateResult?(): Promise<UpdateCheckResult | null>;
   checkForUpdates?(): Promise<UpdateCheckResult>;
   installUpdate?(): Promise<void>;
   openExternalUrl?(url: string): Promise<void>;
@@ -39,7 +40,8 @@ export interface IslandBackendAdapter {
     bounds?: { width: number; height: number }
   ): Promise<void>;
   setEventPeekActive?(active: boolean): Promise<void>;
-  openSettingsWindow(): Promise<void>;
+  setShapeDragActive?(active: boolean): Promise<void>;
+  openSettingsWindow(section?: string): Promise<void>;
   setZenOverlay(active: boolean, opacity?: number, tintColor?: string): Promise<void>;
 
   getMediaState(): Promise<MediaState>;

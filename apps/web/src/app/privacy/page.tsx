@@ -184,14 +184,16 @@ export default function PrivacyPage() {
 
           <div className="rounded-2xl border border-rule bg-white p-5">
             <h3 className="text-[15px] font-semibold text-ink">
-              On-demand update check (GitHub Releases)
+              Update checks (GitHub Releases)
             </h3>
             <p className="mt-1.5 text-[14px] leading-relaxed text-ink-2">
-              Only when you explicitly click <em>Check for Updates</em> in the
-              system tray or <em>Settings → Privacy &amp; Data</em>, Bezell
-              performs a single read-only request to GitHub&apos;s public
-              Releases API to compare the latest version tag. No automatic
-              background update checks run on startup or timers.
+              By default, Bezell sends a single read-only request to
+              GitHub&apos;s public Releases API once after launch (and every 24
+              hours if left open) to compare the latest version tag — with zero
+              personal data or telemetry, and updates never install without your
+              click. You can disable automatic checks anytime in{" "}
+              <em>Settings → Privacy &amp; Data</em> and check manually
+              whenever you prefer.
             </p>
           </div>
 

@@ -6,6 +6,7 @@ import type {
   AutoHideState,
   ClipboardItem,
   CodingAgentsState,
+  CursorProximityMode,
   FileDragOverlayEvent,
   HotkeyStatus,
   InboxNotification,
@@ -52,6 +53,10 @@ export class TauriIslandAdapter implements IslandBackendAdapter {
     return invoke<string>("get_app_version");
   }
 
+  getCachedUpdateResult(): Promise<UpdateCheckResult | null> {
+    return invoke<UpdateCheckResult | null>("get_cached_update_result");
+  }
+
   checkForUpdates(): Promise<UpdateCheckResult> {
     return invoke<UpdateCheckResult>("check_for_updates");
   }
@@ -83,8 +88,12 @@ export class TauriIslandAdapter implements IslandBackendAdapter {
     return invoke("set_event_peek_active", { active });
   }
 
-  openSettingsWindow(): Promise<void> {
-    return invoke("open_settings_window");
+  setShapeDragActive(active: boolean): Promise<void> {
+    return invoke("set_shape_drag_active", { active });
+  }
+
+  openSettingsWindow(section?: string): Promise<void> {
+    return invoke("open_settings_window", { section: section ?? null });
   }
 
   setZenOverlay(
@@ -416,6 +425,9 @@ export class TauriIslandAdapter implements IslandBackendAdapter {
       listen<AutoHideState>("bezell:hide-state", (e) =>
         listener({ type: "hide-state", payload: e.payload })
       ),
+      listen<CursorProximityMode>("bezell:cursor-proximity", (e) =>
+        listener({ type: "cursor-proximity", payload: e.payload })
+      ),
       listen<FileDragOverlayEvent>("bezell:file-drag", (e) =>
         listener({ type: "file-drag", payload: e.payload })
       ),
@@ -427,6 +439,9 @@ export class TauriIslandAdapter implements IslandBackendAdapter {
       ),
       listen<HotkeyStatus>("bezell:hotkey-status", (e) =>
         listener({ type: "hotkey-status", payload: e.payload })
+      ),
+      listen<UpdateCheckResult>("bezell:update-result", (e) =>
+        listener({ type: "update-result", payload: e.payload })
       ),
       listen<UpdateInstallProgress>("bezell:update-progress", (e) =>
         listener({ type: "update-progress", payload: e.payload })

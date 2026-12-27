@@ -1183,4 +1183,48 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn start_with_windows_defaults_true_on_fresh_install_and_preserves_explicit_false() {
+        let dir = std::env::temp_dir().join(format!("bezell-autostart-test-{}", Uuid::new_v4()));
+        let store = LocalStore::open(dir.clone()).expect("open temp store");
+
+        let fresh = store.load_settings().expect("load fresh settings");
+        assert!(
+            fresh.start_with_windows,
+            "fresh installs must default start_with_windows to true"
+        );
+
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"shape":"notch","edge":"top","startWithWindows":false}"#,
+        )
+        .expect("write existing opt-out settings");
+        let existing = store.load_settings().expect("load existing settings");
+        assert!(
+            !existing.start_with_windows,
+            "existing user opt-out in settings.json must be preserved on upgrade"
+        );
+        assert!(
+            existing.motion.bouncy_animations
+                && existing.motion.fluid_scroll_transitions
+                && existing.motion.cursor_proximity_bump
+                && existing.motion.drag_to_morph_shape
+                && existing.motion.smart_click_routing,
+            "legacy settings.json missing motion object must default all 5 motion flags to true"
+        );
+
+        let patched = existing
+            .apply_patch(&serde_json::json!({
+                "motion": { "bouncyAnimations": false }
+            }))
+            .expect("deep-merge motion patch");
+        assert!(!patched.motion.bouncy_animations);
+        assert!(
+            patched.motion.smart_click_routing && patched.motion.drag_to_morph_shape,
+            "sibling motion flags must be preserved on partial patch"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

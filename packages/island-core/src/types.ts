@@ -43,6 +43,14 @@ export interface GlobalHotkeySettings {
   shortcut: string;
 }
 
+export interface MotionSettings {
+  bouncyAnimations: boolean;
+  fluidScrollTransitions: boolean;
+  cursorProximityBump: boolean;
+  dragToMorphShape: boolean;
+  smartClickRouting: boolean;
+}
+
 export interface HotkeyStatus {
   enabled: boolean;
   shortcut: string;
@@ -132,6 +140,9 @@ export interface BezellSettings {
   weather: WeatherSettings;
   idlePill: IdlePillSettings;
   globalHotkey: GlobalHotkeySettings;
+  motion: MotionSettings;
+  autoCheckUpdates: boolean;
+  lastNotifiedUpdateVersion?: string | null;
   hasCompletedFirstLaunch: boolean;
 }
 
@@ -416,6 +427,8 @@ export type LiveHudEvent =
 
 export type IslandHideMode = "visible" | "maximized" | "fullscreen";
 
+export type CursorProximityMode = "none" | "edge-hint" | "near-pill";
+
 export interface AutoHideState {
   mode: IslandHideMode;
   focusAssistQuiet: boolean;
@@ -528,9 +541,11 @@ export type IslandEvent =
   | { type: "weather"; payload: WeatherState }
   | { type: "vitals"; payload: SystemVitalsState }
   | { type: "hide-state"; payload: AutoHideState }
+  | { type: "cursor-proximity"; payload: CursorProximityMode }
   | { type: "file-drag"; payload: FileDragOverlayEvent }
   | { type: "fullscreen-hidden"; payload: boolean }
   | { type: "toggle-expand-hotkey" }
   | { type: "hotkey-status"; payload: HotkeyStatus }
+  | { type: "update-result"; payload: UpdateCheckResult }
   | { type: "update-progress"; payload: UpdateInstallProgress }
   | { type: "settings-section"; payload: string };
