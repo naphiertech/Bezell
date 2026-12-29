@@ -293,7 +293,11 @@ function ClosedPillClock({
     }, 10_000);
     return () => clearInterval(id);
   }, [timeFormat]);
-  return <span className="tabular-nums">{label}</span>;
+  return (
+    <span suppressHydrationWarning className="tabular-nums">
+      {label}
+    </span>
+  );
 }
 
 function ClosedPillDate() {
@@ -305,7 +309,7 @@ function ClosedPillDate() {
     }, 60_000);
     return () => clearInterval(id);
   }, []);
-  return <span>{label}</span>;
+  return <span suppressHydrationWarning>{label}</span>;
 }
 
 export function IslandShell({

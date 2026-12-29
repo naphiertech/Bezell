@@ -1,43 +1,67 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/lib/site";
+import { fetchPublishedGitHubReleases } from "@/lib/github-releases";
+import { canonicalUrl } from "@/lib/seo";
+import { GITHUB_OWNER, GITHUB_REPO, GITHUB_REPO_URL } from "@/lib/site";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date("2026-12-25");
+export const revalidate = 300;
+
+function parseDateOrFallback(raw: string | undefined, fallback: string): Date {
+  if (raw) {
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
+  }
+  return new Date(fallback);
+}
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const liveReleases = await fetchPublishedGitHubReleases({
+    owner: GITHUB_OWNER,
+    repo: GITHUB_REPO,
+    repoUrl: GITHUB_REPO_URL,
+    revalidateSeconds: 300,
+  });
+
+  const releaseDate = parseDateOrFallback(
+    liveReleases[0]?.publishedDate,
+    "2026-12-27",
+  );
 
   return [
     {
-      url: `${SITE_URL}/`,
-      lastModified,
+      url: canonicalUrl("/"),
+      lastModified: new Date("2026-12-29"),
       changeFrequency: "weekly",
       priority: 1,
     },
     {
-      url: `${SITE_URL}/download`,
-      lastModified,
+      url: canonicalUrl("/download"),
+      lastModified: releaseDate,
       changeFrequency: "weekly",
       priority: 0.9,
     },
     {
-      url: `${SITE_URL}/whats-new`,
-      lastModified,
+      url: canonicalUrl("/whats-new"),
+      lastModified: releaseDate,
       changeFrequency: "weekly",
       priority: 0.8,
     },
     {
-      url: `${SITE_URL}/support`,
-      lastModified,
+      url: canonicalUrl("/support"),
+      lastModified: new Date("2026-12-29"),
       changeFrequency: "monthly",
       priority: 0.8,
     },
     {
-      url: `${SITE_URL}/privacy`,
-      lastModified,
+      url: canonicalUrl("/privacy"),
+      lastModified: new Date("2026-12-27"),
       changeFrequency: "monthly",
       priority: 0.6,
     },
     {
-      url: `${SITE_URL}/terms`,
-      lastModified,
+      url: canonicalUrl("/terms"),
+      lastModified: new Date("2026-12-25"),
       changeFrequency: "monthly",
       priority: 0.6,
     },

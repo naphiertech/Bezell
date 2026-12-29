@@ -30,6 +30,12 @@ import {
   type FeedbackValidationErrors,
   type FormattedFeedbackPayload,
 } from "@/lib/feedback-validation";
+import {
+  FAQ_CATEGORIES,
+  FAQ_ENTRIES,
+  type FaqCategory,
+  type FaqEntry,
+} from "@/lib/faq-data";
 import { GITHUB_ISSUES_NEW_URL, GITHUB_ISSUES_URL } from "@/lib/site";
 import { TurnstileWidget } from "./TurnstileWidget";
 
@@ -37,128 +43,39 @@ const TURNSTILE_SITE_KEY = (
   process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""
 ).trim();
 
-type FaqCategory =
-  | "All"
-  | "Getting Started"
-  | "Features & HUDs"
-  | "Privacy & License";
-
 interface FaqItem {
   category: Exclude<FaqCategory, "All">;
   q: string;
   a: React.ReactNode;
 }
 
-const FAQ_CATEGORIES: readonly FaqCategory[] = [
-  "All",
-  "Getting Started",
-  "Features & HUDs",
-  "Privacy & License",
-];
-
-const FAQS: readonly FaqItem[] = [
-  {
-    category: "Getting Started",
-    q: "What is Bezell?",
-    a: "Bezell is a free, source-available Dynamic Island–style utility for Windows 10 and 11 built natively in Rust (Tauri v2). It anchors quietly to any screen edge and expands with 360Hz+ liquid spring physics to give you 12 local-first widgets — Clock, Now Playing with synced lyrics & Cross-Source Media Switching, Focus Timer, Notes, Inbox, Clipboard, Volume Mixer, Quick Controls & Color Eyedropper, Keyless Weather, System Vitals, Coding Agents, and a drag-and-drop Files shelf — plus closed-pill Windows Live HUDs.",
-  },
-  {
-    category: "Privacy & License",
-    q: "Is Bezell really free with no subscription or account?",
-    a: (
-      <>
-        Yes. Bezell is 100% free forever for personal use with no trial timer,
-        no account system, no analytics, and no paywall. Every line of source
-        code is publicly readable on GitHub under the{" "}
-        <Link
-          href="/terms"
-          className="font-medium text-ink underline decoration-black/25 underline-offset-4 hover:decoration-black"
-        >
-          Bezell Source-Available Personal Use License
-        </Link>
-        .
-      </>
-    ),
-  },
-  {
-    category: "Features & HUDs",
-    q: "Can I customize the closed idle pill or make it completely blank?",
-    a: "Yes. Open Settings → Appearance & Idle to pick independent Left and Right closed-pill slots — Clock, Date, Weather, Battery, Pinned Files, Unread Inbox, CPU / RAM, or None — or turn off the Idle Pill Display switch for a minimal blank stealth notch. Clicking any idle slot jumps straight to its matching widget.",
-  },
-  {
-    category: "Features & HUDs",
-    q: "How does auto-hide behave over maximized windows and fullscreen games?",
-    a: "Bezell uses tiered Win32 DWM & notification-state detection. Over maximized windows, it collapses quietly into a thin edge sensor and peeks down smoothly whenever an alert arrives (Caps/Num Lock, Bluetooth battery, power, media switches, notifications, or camera/mic activity) without stealing window focus. Over fullscreen games, videos, or Windows Focus Assist, it stays tucked away whenever the cursor is hidden. You can adjust the hide delay in Settings → Behavior & Hotkey.",
-  },
-  {
-    category: "Getting Started",
-    q: "Can I move Bezell to another edge, use a floating pill, or toggle it with a shortcut?",
-    a: "Yes. In Settings → Appearance & Idle you can switch between Notch and Floating shapes, dock to Top, Bottom, Left, or Right edges, choose Standard, Wide, or Tall sizes, pick any connected monitor, and customize colors. Press Alt+Shift+N (rebindable in Settings → Behavior & Hotkey) or left-click the system tray icon to expand or collapse from anywhere. Right-click the tray icon for Keep Awake, Pause Clipboard, Start with Windows, Position & Shape, and Re-anchor Island.",
-  },
-  {
-    category: "Features & HUDs",
-    q: "How do Cross-Source Media Switching and synced lyrics work?",
-    a: "Bezell monitors every active Windows SMTC media session at once. When multiple desktop or browser players (such as Spotify, YouTube Music, Chrome, Edge, or VLC) are active, clickable source pills appear at the top of Now Playing so you can switch playback controls without leaving your window. Synced lyrics resolve automatically via LRCLIB, YouTube Music timed lyrics, and lyrics.ovh with zero API keys and cache locally in SQLite.",
-  },
-  {
-    category: "Privacy & License",
-    q: "How do Camera & Microphone privacy alerts work?",
-    a: "Bezell reads Windows' local CapabilityAccessManager registry state only — it never opens, captures, or records your microphone or camera. When an app or browser meeting tab (such as Google Meet, Zoom, or Discord) activates your mic or webcam, the island identifies the active app and displays a live privacy indicator. You can silence trusted apps anytime under Settings → Privacy & Data.",
-  },
-  {
-    category: "Features & HUDs",
-    q: "How does the drag-and-drop Files shelf work?",
-    a: "Drag any file toward the screen edge where Bezell is docked to wake the island with a drop prompt and pin it as a lightweight local path reference (files are never copied or uploaded). You can also drag pinned files back out of the island directly into browsers, chat apps, or File Explorer using native Windows OLE drag-and-drop.",
-  },
-  {
-    category: "Getting Started",
-    q: "How do Coding Agents and Inbox notifications connect?",
-    a: "Coding Agents runs a local loopback-only HTTP hook bridge on 127.0.0.1 and watches local ~/.claude and ~/.codex session folders so permission and question prompts appear inside the island (inspect the port in Settings → Coding Agents). Inbox supports WinRT UserNotificationListener when packaged, plus a local loopback notification bridge for unpackaged builds and custom local alerts.",
-  },
-  {
-    category: "Privacy & License",
-    q: "Where is my data saved, and does Bezell make any network requests?",
-    a: (
-      <>
-        All notes, clipboard history, notifications, pinned file paths, and
-        settings are stored exclusively in{" "}
+function renderFaqAnswer(entry: FaqEntry): React.ReactNode {
+  if (!entry.link) return entry.plainAnswer;
+  return (
+    <>
+      {entry.link.before}
+      {entry.link.code && (
         <code className="rounded bg-paper-2 px-1.5 py-0.5 font-mono text-[12.5px] text-ink">
-          %LOCALAPPDATA%\Bezell
-        </code>{" "}
-        (SQLite + JSON). The only outbound network calls are optional, keyless
-        lookups when you use Weather (Open-Meteo) or Now Playing synced lyrics —
-        never accounts, never analytics. See the full breakdown on our{" "}
-        <Link
-          href="/privacy"
-          className="font-medium text-ink underline decoration-black/25 underline-offset-4 hover:decoration-black"
-        >
-          Privacy page
-        </Link>
-        .
-      </>
-    ),
-  },
-  {
-    category: "Privacy & License",
-    q: "Can I fork, re-host, or redistribute Bezell?",
-    a: (
-      <>
-        You are welcome to inspect the source code, build Bezell locally for
-        your own personal use, and submit Pull Requests to the official GitHub
-        repository. Re-hosting the website or simulator, cloning/rebranding the
-        app, redistributing binaries, or commercial use is not permitted without
-        written permission. Read the full terms on{" "}
-        <Link
-          href="/terms"
-          className="font-medium text-ink underline decoration-black/25 underline-offset-4 hover:decoration-black"
-        >
-          Terms &amp; License
-        </Link>
-        .
-      </>
-    ),
-  },
-];
+          {entry.link.code}
+        </code>
+      )}
+      {entry.link.afterCode}
+      <Link
+        href={entry.link.href}
+        className="font-medium text-ink underline decoration-black/25 underline-offset-4 hover:decoration-black"
+      >
+        {entry.link.label}
+      </Link>
+      {entry.link.after}
+    </>
+  );
+}
+
+const FAQS: readonly FaqItem[] = FAQ_ENTRIES.map((entry) => ({
+  category: entry.category,
+  q: entry.q,
+  a: renderFaqAnswer(entry),
+}));
 
 const FIELD_CLASS =
   "w-full rounded-xl border border-rule bg-paper px-3.5 py-2.5 text-[14px] text-ink transition-colors placeholder:text-muted/70 focus:border-ink focus:bg-white focus:outline-none";

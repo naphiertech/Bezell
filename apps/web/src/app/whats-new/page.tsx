@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SquareArrowRightUpIcon } from "@solar-icons/react/bold-duotone";
 import { fetchPublishedGitHubReleases } from "@/lib/github-releases";
 import { getReleaseAssets } from "@/lib/release";
+import { buildBreadcrumbJsonLd, createPageMetadata } from "@/lib/seo";
 import {
   GITHUB_OWNER,
   GITHUB_RELEASES_URL,
@@ -14,14 +15,17 @@ import {
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
-  title: "What's new",
+export const metadata: Metadata = createPageMetadata({
+  title: "What's New & Release Notes",
   description:
-    "Release history and Windows installer highlights for Bezell.",
-  alternates: {
-    canonical: "/whats-new",
-  },
-};
+    "Official Windows release notes and changelog for Bezell — new widgets, Live HUDs, motion upgrades, and installer updates synced from GitHub.",
+  path: "/whats-new",
+});
+
+const WHATS_NEW_BREADCRUMB_JSON_LD = buildBreadcrumbJsonLd([
+  { name: "Home", path: "/" },
+  { name: "What's new", path: "/whats-new" },
+]);
 
 const LAUNCH_HIGHLIGHTS = [
   "Liquid-form Dynamic Island shell with 360Hz+ VSync springs, crisp fractional-DPI rendering, concave SVG notch ears, Floating pill mode, 4-edge docking, and live display/DPI re-anchoring.",
@@ -84,6 +88,12 @@ export default async function WhatsNewPage() {
 
   return (
     <div className="mx-auto max-w-[880px] px-4 py-10 sm:px-8 sm:py-12 lg:py-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(WHATS_NEW_BREADCRUMB_JSON_LD),
+        }}
+      />
       <p className="text-[13px] font-medium text-muted sm:text-[13.5px]">
         Changelog
       </p>

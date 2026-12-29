@@ -6,13 +6,12 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import {
   CREATOR_WEBSITE_URL,
-  GITHUB_LICENSE_URL,
-  GITHUB_REPO_URL,
   SITE_DESCRIPTION,
   SITE_NAME,
   SITE_TAGLINE,
   SITE_URL,
 } from "@/lib/site";
+import { canonicalUrl, OG_IMAGE_URL } from "@/lib/seo";
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -34,6 +33,9 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
+const googleVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+const bingVerification = process.env.BING_SITE_VERIFICATION?.trim();
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
@@ -42,9 +44,11 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
+  manifest: "/manifest.webmanifest",
   keywords: [
     "Bezell",
     "Windows Dynamic Island",
+    "Dynamic Island for Windows",
     "Windows notch utility",
     "Tauri v2",
     "Rust Windows app",
@@ -56,21 +60,39 @@ export const metadata: Metadata = {
   creator: "Naphier Awalie",
   publisher: "Naphier Awalie",
   alternates: {
-    canonical: "/",
+    canonical: canonicalUrl("/"),
   },
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: SITE_URL,
+    url: canonicalUrl("/"),
     siteName: SITE_NAME,
     title: `${SITE_NAME} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: OG_IMAGE_URL,
+        width: 1200,
+        height: 630,
+        alt: `${SITE_NAME} — ${SITE_TAGLINE}`,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: `${SITE_NAME} — ${SITE_TAGLINE}`,
     description: SITE_DESCRIPTION,
+    images: [OG_IMAGE_URL],
   },
+  verification:
+    googleVerification || bingVerification
+      ? {
+          google: googleVerification || undefined,
+          other: bingVerification
+            ? { "msvalidate.01": bingVerification }
+            : undefined,
+        }
+      : undefined,
   robots: {
     index: true,
     follow: true,
@@ -80,29 +102,6 @@ export const metadata: Metadata = {
       "max-image-preview": "large",
       "max-snippet": -1,
     },
-  },
-};
-
-const SOFTWARE_JSON_LD = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: SITE_NAME,
-  description: SITE_DESCRIPTION,
-  applicationCategory: "UtilitiesApplication",
-  operatingSystem: "Windows 10, Windows 11",
-  url: SITE_URL,
-  downloadUrl: `${SITE_URL}/download`,
-  license: GITHUB_LICENSE_URL,
-  codeRepository: GITHUB_REPO_URL,
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
-  },
-  author: {
-    "@type": "Person",
-    name: "Naphier Awalie",
-    url: CREATOR_WEBSITE_URL,
   },
 };
 
@@ -123,12 +122,6 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(SOFTWARE_JSON_LD),
-          }}
-        />
         <MotionProvider>
           <Navbar />
           <main id="main-content">{children}</main>

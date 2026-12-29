@@ -605,9 +605,9 @@ export function FeatureScenes() {
                 <span className="font-mono text-[11px] font-semibold text-muted tabular-nums">
                   {activeMobileScene.number} / 0{SCENES.length}
                 </span>
-                <h3 className="mt-0.5 text-[17px] font-bold tracking-[-0.02em] text-ink">
+                <p className="mt-0.5 text-[17px] font-bold tracking-[-0.02em] text-ink">
                   {activeMobileScene.title}
-                </h3>
+                </p>
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">

@@ -10,6 +10,11 @@ import { WindowsIcon } from "@/components/BrandMark";
 import { fetchPublishedGitHubReleases } from "@/lib/github-releases";
 import { getReleaseAssets, type ReleaseAssets } from "@/lib/release";
 import {
+  buildBreadcrumbJsonLd,
+  buildSoftwareApplicationJsonLd,
+  createPageMetadata,
+} from "@/lib/seo";
+import {
   GITHUB_OWNER,
   GITHUB_RELEASES_URL,
   GITHUB_REPO,
@@ -19,14 +24,17 @@ import {
 
 export const revalidate = 300;
 
-export const metadata: Metadata = {
-  title: "Download",
+export const metadata: Metadata = createPageMetadata({
+  title: "Download for Windows 10 & 11",
   description:
-    "Download Bezell for Windows 10 & 11 or compile locally from the public Rust & Tauri v2 repository. Free for personal use and source-available.",
-  alternates: {
-    canonical: "/download",
-  },
-};
+    "Download the free Bezell installer (.exe or .msi) for Windows 10 & 11 with SHA-256 verification, or compile locally from the Rust & Tauri v2 repo.",
+  path: "/download",
+});
+
+const DOWNLOAD_BREADCRUMB_JSON_LD = buildBreadcrumbJsonLd([
+  { name: "Home", path: "/" },
+  { name: "Download", path: "/download" },
+]);
 
 async function resolveLatestRelease(): Promise<ReleaseAssets> {
   const liveReleases = await fetchPublishedGitHubReleases({
@@ -58,9 +66,24 @@ async function resolveLatestRelease(): Promise<ReleaseAssets> {
 
 export default async function DownloadPage() {
   const release = await resolveLatestRelease();
+  const softwareJsonLd = buildSoftwareApplicationJsonLd(
+    release.published ? release.version : null,
+  );
 
   return (
     <div className="mx-auto max-w-[880px] px-4 py-10 sm:px-8 sm:py-12 lg:py-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(DOWNLOAD_BREADCRUMB_JSON_LD),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(softwareJsonLd),
+        }}
+      />
       <p className="text-[13px] font-medium text-muted sm:text-[13.5px]">
         Download
       </p>

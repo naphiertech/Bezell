@@ -5,6 +5,7 @@ import {
   CloseCircleIcon,
   SquareArrowRightUpIcon,
 } from "@solar-icons/react/bold-duotone";
+import { buildBreadcrumbJsonLd, createPageMetadata } from "@/lib/seo";
 import {
   CREATOR_WEBSITE_URL,
   GITHUB_LICENSE_URL,
@@ -13,18 +14,27 @@ import {
   LEGAL_LAST_UPDATED,
 } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Terms & License",
+export const metadata: Metadata = createPageMetadata({
+  title: "Terms & Source-Available License",
   description:
-    "Terms of use and the Bezell Source-Available Personal Use License — free personal use and PR contributions allowed; re-hosting, cloning, and redistribution prohibited.",
-  alternates: {
-    canonical: "/terms",
-  },
-};
+    "Terms of use and the Bezell Source-Available Personal Use License: free personal use and PRs allowed; re-hosting and redistribution prohibited.",
+  path: "/terms",
+});
+
+const TERMS_BREADCRUMB_JSON_LD = buildBreadcrumbJsonLd([
+  { name: "Home", path: "/" },
+  { name: "Terms & License", path: "/terms" },
+]);
 
 export default function TermsPage() {
   return (
     <div className="mx-auto max-w-[840px] px-4 py-10 sm:px-8 sm:py-12 lg:py-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(TERMS_BREADCRUMB_JSON_LD),
+        }}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] font-medium text-muted sm:text-[13.5px]">
           Terms &amp; License

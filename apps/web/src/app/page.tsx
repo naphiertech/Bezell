@@ -8,10 +8,41 @@ import { HeroAsciiField } from "@/components/HeroAsciiField";
 import { LaptopSimulator } from "@/components/LaptopSimulator";
 import { FeatureScenes } from "@/components/FeatureScenes";
 import { EverydayGrid } from "@/components/EverydayGrid";
+import { fetchPublishedGitHubReleases } from "@/lib/github-releases";
+import {
+  buildSoftwareApplicationJsonLd,
+  buildWebsiteJsonLd,
+} from "@/lib/seo";
+import {
+  GITHUB_OWNER,
+  GITHUB_REPO,
+  GITHUB_REPO_URL,
+  PUBLISHED_RELEASE_VERSION,
+} from "@/lib/site";
 
-export default function HomePage() {
+export const revalidate = 300;
+
+export default async function HomePage() {
+  const liveReleases = await fetchPublishedGitHubReleases({
+    owner: GITHUB_OWNER,
+    repo: GITHUB_REPO,
+    repoUrl: GITHUB_REPO_URL,
+    revalidateSeconds: 300,
+  });
+  const softwareVersion = liveReleases[0]?.version ?? PUBLISHED_RELEASE_VERSION;
+  const websiteJsonLd = buildWebsiteJsonLd();
+  const softwareJsonLd = buildSoftwareApplicationJsonLd(softwareVersion);
+
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareJsonLd) }}
+      />
       {/* Hero + Interactive Laptop Simulator */}
       <section className="relative overflow-x-clip">
         <HeroAsciiField />

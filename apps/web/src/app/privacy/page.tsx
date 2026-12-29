@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { buildBreadcrumbJsonLd, createPageMetadata } from "@/lib/seo";
 import {
   CREATOR_WEBSITE_URL,
   GITHUB_REPO_URL,
@@ -7,14 +8,17 @@ import {
   SITE_URL,
 } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Privacy Policy",
+export const metadata: Metadata = createPageMetadata({
+  title: "Privacy Policy — Local-First",
   description:
-    "How Bezell handles your data on Windows and on the web — 100% local SQLite storage, zero accounts, zero telemetry, and transparent optional network lookups.",
-  alternates: {
-    canonical: "/privacy",
-  },
-};
+    "How Bezell handles data on Windows and web: 100% local SQLite storage, zero accounts, zero telemetry, and transparent optional network lookups.",
+  path: "/privacy",
+});
+
+const PRIVACY_BREADCRUMB_JSON_LD = buildBreadcrumbJsonLd([
+  { name: "Home", path: "/" },
+  { name: "Privacy Policy", path: "/privacy" },
+]);
 
 const OS_SIGNALS = [
   {
@@ -54,6 +58,12 @@ export default function PrivacyPage() {
 
   return (
     <div className="mx-auto max-w-[840px] px-4 py-10 sm:px-8 sm:py-12 lg:py-16">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(PRIVACY_BREADCRUMB_JSON_LD),
+        }}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] font-medium text-muted sm:text-[13.5px]">
           Privacy Policy

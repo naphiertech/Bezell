@@ -6,7 +6,7 @@ export const size = {
 };
 
 export const contentType = "image/png";
-export const alt = "Bezell — The liquid island for Windows";
+export const alt = "Bezell — Liquid Dynamic Island for Windows";
 
 export default function OpenGraphImage() {
   return new ImageResponse(

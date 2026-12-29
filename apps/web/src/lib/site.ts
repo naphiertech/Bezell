@@ -3,9 +3,9 @@ const rawSiteUrl =
 
 export const SITE_URL = rawSiteUrl.replace(/\/+$/, "");
 export const SITE_NAME = "Bezell";
-export const SITE_TAGLINE = "The liquid island for Windows";
+export const SITE_TAGLINE = "Liquid Dynamic Island for Windows";
 export const SITE_DESCRIPTION =
-  "Synced lyrics, Windows hardware HUDs, quick controls, keyless weather, system vitals, clipboard history, volume mixer, notes, and coding agents — 100% free for personal use, source-available, local-first, and built in Rust.";
+  "Free, local-first Dynamic Island for Windows 10 & 11 built in Rust. Synced lyrics, live hardware HUDs, weather, clipboard history, volume mixer, and more.";
 
 export const GITHUB_OWNER = "naphiertech";
 export const GITHUB_REPO = "Bezell";

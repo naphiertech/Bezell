@@ -258,20 +258,15 @@ export function EverydayGrid() {
             />
           </div>
 
-          {/* Mobile / Tablet: Accessible horizontal scroll-snap carousel */}
-          <div
-            role="region"
-            aria-roledescription="carousel"
-            aria-label="Everyday Windows features"
-            className="min-w-0 lg:hidden"
-          >
+          {/* Responsive Everyday Feature Matrix: horizontal snap carousel on mobile/tablet, 3x3 grid on desktop (single semantic DOM outline) */}
+          <div className="min-w-0">
             <div
               ref={trackRef}
               tabIndex={0}
-              role="group"
-              aria-label="Feature slides"
+              role="region"
+              aria-label="Everyday Windows features"
               style={{ scrollPaddingInline: "1rem" }}
-              className="ni-hscroll-strip -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8"
+              className="ni-hscroll-strip -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8 lg:mx-0 lg:grid lg:snap-none lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:px-0 lg:pb-0 xl:grid-cols-3"
             >
               {ITEMS.map((item, idx) => {
                 const Icon = item.icon;
@@ -281,20 +276,17 @@ export function EverydayGrid() {
                     ref={(el) => {
                       slideRefs.current[idx] = el;
                     }}
-                    role="group"
-                    aria-roledescription="slide"
-                    aria-label={`${idx + 1} of ${ITEMS.length}`}
-                    className="flex w-[80%] max-w-[300px] shrink-0 snap-start flex-col rounded-[18px] border border-rule bg-white/96 p-4 shadow-[var(--shadow-card)] sm:w-[44%] sm:p-5"
+                    className="group flex w-[80%] max-w-[300px] shrink-0 snap-start flex-col rounded-[18px] border border-rule bg-white/96 p-4 shadow-[var(--shadow-card)] sm:w-[44%] sm:p-5 lg:w-auto lg:max-w-none lg:shrink lg:rounded-[20px] lg:bg-white/94 lg:backdrop-blur-xs lg:transition-all lg:duration-200 lg:hover:-translate-y-0.5 lg:hover:border-[#cfd2da] lg:hover:bg-white lg:hover:shadow-[var(--shadow-elevated)]"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-rule bg-paper text-ink shadow-[var(--shadow-xs)]">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-rule bg-paper text-ink shadow-[var(--shadow-xs)] transition-colors duration-200 group-hover:bg-white">
                         <Icon className="h-[18px] w-[18px]" />
                       </div>
-                      <span className="font-mono text-[11px] font-medium text-muted/80 tabular-nums">
+                      <span className="font-mono text-[11px] font-medium text-muted/80 tabular-nums lg:hidden">
                         {String(idx + 1).padStart(2, "0")}
                       </span>
                     </div>
-                    <h3 className="mt-3.5 text-[15px] font-semibold tracking-[-0.02em] text-ink">
+                    <h3 className="mt-3.5 text-[15px] font-semibold tracking-[-0.02em] text-ink lg:mt-4">
                       {item.title}
                     </h3>
                     <p className="mt-1.5 text-[13.5px] leading-[1.55] text-muted">
@@ -305,14 +297,14 @@ export function EverydayGrid() {
               })}
             </div>
 
-            <p className="sr-only" role="status" aria-live="polite">
+            <p className="sr-only lg:hidden" role="status" aria-live="polite">
               {liveStatus}
             </p>
 
-            {/* Accessible slide marker pills (non-color active shape + >=24px hit targets) */}
+            {/* Accessible slide marker pills (mobile/tablet only) */}
             <nav
               aria-label="Choose a feature slide"
-              className="mt-2.5 flex items-center justify-center gap-0.5"
+              className="mt-2.5 flex items-center justify-center gap-0.5 lg:hidden"
             >
               {ITEMS.map((item, idx) => {
                 const active = idx === activeSlide;
@@ -334,29 +326,6 @@ export function EverydayGrid() {
                 );
               })}
             </nav>
-          </div>
-
-          {/* Desktop (>=1024px): Unchanged 3x3 tactile card matrix */}
-          <div className="hidden gap-4 lg:grid lg:grid-cols-2 xl:grid-cols-3">
-            {ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <article
-                  key={item.title}
-                  className="group flex flex-col rounded-[20px] border border-rule bg-white/94 p-5 shadow-[var(--shadow-card)] backdrop-blur-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#cfd2da] hover:bg-white hover:shadow-[var(--shadow-elevated)]"
-                >
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-rule bg-paper text-ink shadow-[var(--shadow-xs)] transition-colors duration-200 group-hover:bg-white">
-                    <Icon className="h-[18px] w-[18px]" />
-                  </div>
-                  <h3 className="mt-4 text-[15px] font-semibold tracking-[-0.02em] text-ink">
-                    {item.title}
-                  </h3>
-                  <p className="mt-1.5 text-[13.5px] leading-[1.55] text-muted">
-                    {item.body}
-                  </p>
-                </article>
-              );
-            })}
           </div>
         </div>
       </div>
