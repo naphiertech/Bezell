@@ -92,6 +92,11 @@ test("WebSite JSON-LD is emitted only on homepage, not globally in layout.tsx", 
   const layoutSrc = readSrc("app/layout.tsx");
   const homeSrc = readSrc("app/page.tsx");
   assert.doesNotMatch(layoutSrc, /application\/ld\+json/);
+  assert.doesNotMatch(
+    layoutSrc,
+    /next\/font\/google/,
+    "Fonts must be self-hosted via next/font/local so CI builds never fail on Google Fonts network timeouts",
+  );
   assert.match(homeSrc, /buildWebsiteJsonLd/);
   assert.match(homeSrc, /buildSoftwareApplicationJsonLd/);
 });
