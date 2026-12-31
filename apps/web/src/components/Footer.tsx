@@ -203,7 +203,7 @@ export function Footer() {
 
         <div className="mt-8 flex flex-col justify-between gap-1.5 border-t border-rule pt-5 text-[12px] text-muted sm:flex-row sm:items-center lg:mt-12 lg:gap-2 lg:pt-6 lg:text-[12.5px]">
           <span>
-            © 2026 Bezell · All Rights Reserved ·{" "}
+            © 2027 Bezell · All Rights Reserved ·{" "}
             <Link
               href="/terms"
               className="underline decoration-black/20 underline-offset-4 transition-colors hover:text-ink hover:decoration-black"
